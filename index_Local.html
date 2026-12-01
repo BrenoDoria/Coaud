@@ -114,6 +114,35 @@
         }
         #responsavel-list li:last-child, #novo-responsavel-list li:last-child { border-bottom: none; }
 
+        /* Lista de salas (Nova Localização / Localização) */
+        .lista-salas {
+            list-style: none;
+            max-height: 220px;
+            overflow-y: auto;
+            border: 1px solid var(--card-border);
+            border-radius: var(--radius-sm);
+            background: rgba(0,0,0,0.25);
+            margin-top: 8px;
+            padding: 0;
+            display: none;
+        }
+        .lista-salas li {
+            padding: 8px 12px;
+            cursor: pointer;
+            font-size: 12px;
+            color: var(--text);
+            border-bottom: 1px solid var(--border-light);
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .lista-salas li:last-child { border-bottom: none; }
+        .lista-salas li:hover { background: rgba(0,176,79,0.12); color: #4ade80; }
+        .lista-salas li .qtd { color: var(--text-muted); font-size: 10px; white-space: nowrap; }
+        .lista-salas li.nova-sala { color: #60a5fa; font-weight: 700; }
+        .lista-salas li.vazio { color: var(--text-muted); cursor: default; }
+        .dica-sala { font-size: 10px; color: var(--text-muted); margin-top: 4px; }
+
         /* Banner de reconexão da sessão Google (mesmo das outras telas) */
         #reconectar-banner {
             display: none; align-items: center; gap: 12px; flex-wrap: wrap;
@@ -341,7 +370,14 @@
                         <div class="form-grid">
                             <div class="field-block">
                                 <label for="novoLocal">Nova Localização</label>
-                                <input type="text" id="novoLocal">
+                                <input type="text" id="novoLocal"
+                                    placeholder="Escolha da lista ou digite uma nova sala"
+                                    autocomplete="off"
+                                    onfocus="abrirListaSalas('novoLocal','novoLocal-list', true)"
+                                    oninput="abrirListaSalas('novoLocal','novoLocal-list', false)"
+                                    onblur="fecharListaSalas('novoLocal-list')">
+                                <ul id="novoLocal-list" class="lista-salas"></ul>
+                                <div class="dica-sala">Clique para ver as salas existentes ou digite o nome de uma sala nova.</div>
                             </div>
                             <div class="field-block">
                                 <label for="responsavelInput">Responsável</label>
@@ -380,7 +416,14 @@
                     <div class="form-grid">
                         <div class="field-block">
                             <label for="novaLocalizacao">Localização</label>
-                            <input type="text" id="novaLocalizacao">
+                            <input type="text" id="novaLocalizacao"
+                                placeholder="Escolha da lista ou digite uma nova sala"
+                                autocomplete="off"
+                                onfocus="abrirListaSalas('novaLocalizacao','novaLocalizacao-list', true)"
+                                oninput="abrirListaSalas('novaLocalizacao','novaLocalizacao-list', false)"
+                                onblur="fecharListaSalas('novaLocalizacao-list')">
+                            <ul id="novaLocalizacao-list" class="lista-salas"></ul>
+                            <div class="dica-sala">Clique para ver as salas existentes ou digite o nome de uma sala nova.</div>
                         </div>
                         <div class="field-block">
                             <label for="novoResponsavelInput">Responsável</label>
@@ -929,11 +972,88 @@
         });
     }
 
+    // ══ LISTA DE SALAS (Nova Localização / Localização) ══
+    //  Mostra as salas já existentes (SIGMAS + COAUD) e permite
+    //  digitar uma sala nova no mesmo campo.
+    const semAcento = t => (t || '').toString()
+        .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+    function salasExistentes() {
+        const mapa = new Map();   // chave normalizada -> { nome, qtd }
+        const contar = (dados, soma) => dados.slice(1).forEach(r => {
+            const nome = (r[2] || '').toString().trim();
+            if (!nome) return;
+            const k = semAcento(nome);
+            if (!mapa.has(k)) mapa.set(k, { nome, qtd: 0 });
+            if (soma) mapa.get(k).qtd++;
+        });
+        contar(sigmasData, true);    // SIGMAS tem todos: usa para contar os itens
+        contar(coaudData, false);    // garante salas que só existam em COAUD
+        return [...mapa.values()].sort((a, b) =>
+            a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true, sensitivity: 'base' }));
+    }
+
+    function abrirListaSalas(inputId, listaId, mostrarTodas) {
+        const input = document.getElementById(inputId);
+        const lista = document.getElementById(listaId);
+        const texto = input.value.trim();
+        const busca = semAcento(texto);
+        const salas = salasExistentes();
+
+        const filtradas = (mostrarTodas || !busca)
+            ? salas
+            : salas.filter(s => semAcento(s.nome).includes(busca));
+        const existeIgual = busca && salas.some(s => semAcento(s.nome) === busca);
+
+        lista.innerHTML = '';
+        const addItem = (html, classe, aoClicar) => {
+            const li = document.createElement('li');
+            li.innerHTML = html;
+            if (classe) li.className = classe;
+            if (aoClicar) li.onmousedown = ev => { ev.preventDefault(); aoClicar(); };
+            lista.appendChild(li);
+        };
+
+        // Sala nova (só se o texto digitado não for uma sala que já existe)
+        if (busca && !existeIgual) {
+            addItem(`<span>➕ Usar nova sala: "${escapeHtml(texto)}"</span>`, 'nova-sala', () => {
+                input.value = texto;
+                lista.style.display = 'none';
+                input.blur();
+            });
+        }
+
+        filtradas.forEach(s => {
+            addItem(`<span>${escapeHtml(s.nome)}</span>${s.qtd ? `<span class="qtd">${s.qtd} item(ns)</span>` : ''}`, '', () => {
+                input.value = s.nome;
+                lista.style.display = 'none';
+                input.blur();
+            });
+        });
+
+        if (!lista.children.length) {
+            addItem('Nenhuma sala cadastrada. Digite o nome da sala.', 'vazio', null);
+        }
+        lista.style.display = 'block';
+    }
+
+    function fecharListaSalas(listaId) {
+        setTimeout(() => { document.getElementById(listaId).style.display = 'none'; }, 150);
+    }
+
+    // Se o usuário digitar uma sala que já existe com outra grafia
+    // (maiúsculas/acentos/espaços), usa o nome já cadastrado.
+    function padronizarSala(texto) {
+        const k = semAcento(texto);
+        const achada = salasExistentes().find(s => semAcento(s.nome) === k);
+        return achada ? achada.nome : texto.trim();
+    }
+
     // ══ SALVAR (APLICA AS REGRAS) ════════════════════════
     async function salvarAlteracoes() {
         if (!patrimonioEditando) return;
 
-        const novoLocal    = document.getElementById("novoLocal").value.trim();
+        const novoLocal    = padronizarSala(document.getElementById("novoLocal").value);
         const novoMaterial = document.getElementById("editMaterial").value.trim();
         const novoResp     = responsavelSelecionado || "";
         const p            = patrimonioEditando;
@@ -1048,7 +1168,7 @@
     async function inserirNovoPatrimonio() {
         const nrp         = document.getElementById("novoNRP").value.trim();
         const material    = document.getElementById("novoMaterial").value.trim();
-        const localizacao = document.getElementById("novaLocalizacao").value.trim();
+        const localizacao = padronizarSala(document.getElementById("novaLocalizacao").value);
         const responsavel = novoResponsavelSelecionado || "";
 
         if (!nrp || !material || !localizacao) {
