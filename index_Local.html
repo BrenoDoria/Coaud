@@ -131,6 +131,55 @@
         @media(max-width:600px) {
             .form-grid { grid-template-columns: 1fr; }
         }
+
+        /* ══ Pesquisa por sala (aba COAUD) ══ */
+        #salaSelect {
+            width: 100%;
+            padding: 9px 10px;
+            background: rgba(0,0,0,0.25);
+            color: var(--text);
+            border: 1px solid var(--card-border);
+            border-radius: var(--radius-sm);
+            font-size: 13px;
+        }
+        #salaSelect option { background: #1b2230; color: #e5e7eb; }
+
+        #sala-resumo {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin: 4px 0 10px;
+        }
+        .sala-tabela-wrap { overflow-x: auto; }
+        .sala-tabela {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+        .sala-tabela th {
+            text-align: left;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: .4px;
+            color: var(--verde);
+            padding: 8px 10px;
+            border-bottom: 1px solid rgba(0,176,79,0.25);
+            white-space: nowrap;
+        }
+        .sala-tabela td {
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border-light);
+            color: var(--text);
+            vertical-align: middle;
+        }
+        .sala-tabela tr:hover td { background: rgba(0,176,79,0.06); }
+        .sala-tabela tr.linha-selecionada td { background: rgba(0,176,79,0.16); }
+        .sala-tabela td.col-nrp { font-weight: 700; white-space: nowrap; }
+        .sala-tabela td.col-acao { text-align: right; width: 1%; white-space: nowrap; }
+        .btn-selecionar {
+            padding: 5px 12px !important;
+            font-size: 11px !important;
+            margin: 0 !important;
+        }
     </style>
 </head>
 <body>
@@ -249,6 +298,30 @@
                     <button onclick="buscarPatrimonio()">🔍 Buscar</button>
                 </div>
 
+                <!-- ═══ PESQUISA POR SALA (só na aba COAUD) ═══ -->
+                <div id="sala-section" class="card" style="display:none">
+                    <div class="card-title">Pesquisar por Sala (COAUD)</div>
+
+                    <div class="form-grid">
+                        <div class="field-block">
+                            <label for="salaSelect">Sala / Localização</label>
+                            <select id="salaSelect" onchange="listarPatrimoniosDaSala()">
+                                <option value="">— Selecione a sala —</option>
+                            </select>
+                        </div>
+                        <div class="field-block">
+                            <label for="salaFiltro">Filtrar nesta sala</label>
+                            <input type="text" id="salaFiltro"
+                                placeholder="NRP, nome do item ou responsável"
+                                autocomplete="off"
+                                oninput="listarPatrimoniosDaSala()">
+                        </div>
+                    </div>
+
+                    <div id="sala-resumo"></div>
+                    <div id="sala-lista"></div>
+                </div>
+
                 <!-- ═══ RESULTADO ═══ -->
                 <div id="result-container" style="display:none">
                     <div class="card">
@@ -258,7 +331,12 @@
 
                     <!-- Editor -->
                     <div id="editor-section" class="editor-section" style="display:none">
-                        <h3>✏ Editar Patrimônio</h3>
+                        <h3>✏ Editar / Transferir Patrimônio</h3>
+
+                        <div class="field-block" style="margin-bottom:12px">
+                            <label for="editMaterial">Nome do Item (Material)</label>
+                            <input type="text" id="editMaterial" placeholder="Corrija o nome do item, se necessário">
+                        </div>
 
                         <div class="form-grid">
                             <div class="field-block">
@@ -440,6 +518,127 @@
         document.getElementById('result-container').style.display = 'none';
         document.getElementById('editor-section').style.display = 'none';
         document.getElementById('novo-patrimonio-container').style.display = 'none';
+        atualizarVisibilidadeSala();
+    }
+
+    // A pesquisa por sala só aparece na aba COAUD (e depois do login)
+    function atualizarVisibilidadeSala() {
+        const logado = document.getElementById('busca-section').style.display === 'block';
+        document.getElementById('sala-section').style.display =
+            (abaAtual === 'COAUD' && logado) ? 'block' : 'none';
+    }
+
+    function escapeHtml(v) {
+        return String(v ?? '').replace(/[&<>"']/g, c => (
+            { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+        ));
+    }
+
+    // ══ PESQUISA POR SALA (aba COAUD) ════════════════════
+    function popularSalas() {
+        const select   = document.getElementById('salaSelect');
+        const anterior = select.value;
+
+        const contagem = new Map();
+        coaudData.slice(1).forEach(r => {
+            const sala = (r[2] || '').toString().trim() || '(sem localização)';
+            contagem.set(sala, (contagem.get(sala) || 0) + 1);
+        });
+        const salas = [...contagem.keys()].sort((a, b) =>
+            a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' }));
+
+        select.innerHTML = '<option value="">— Selecione a sala —</option>' +
+            salas.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)} (${contagem.get(s)})</option>`).join('');
+
+        // Mantém a sala escolhida, se ela ainda tiver patrimônios
+        select.value = contagem.has(anterior) ? anterior : '';
+        listarPatrimoniosDaSala();
+    }
+
+    function listarPatrimoniosDaSala() {
+        const sala   = document.getElementById('salaSelect').value;
+        const filtro = document.getElementById('salaFiltro').value.trim().toLowerCase();
+        const resumo = document.getElementById('sala-resumo');
+        const lista  = document.getElementById('sala-lista');
+
+        if (!sala) {
+            resumo.textContent = coaudData.length > 1
+                ? 'Escolha uma sala para ver todos os patrimônios dela.'
+                : '';
+            lista.innerHTML = '';
+            return;
+        }
+
+        const itens = [];
+        for (let i = 1; i < coaudData.length; i++) {
+            const r = coaudData[i];
+            const salaRow = (r[2] || '').toString().trim() || '(sem localização)';
+            if (salaRow !== sala) continue;
+            if (filtro) {
+                const texto = `${r[0] || ''} ${r[1] || ''} ${r[3] || ''}`.toLowerCase();
+                if (!texto.includes(filtro)) continue;
+            }
+            itens.push({ idx: i, row: r });
+        }
+        itens.sort((a, b) => normalizeNRP(a.row[0]).localeCompare(normalizeNRP(b.row[0]), 'pt-BR', { numeric: true }));
+
+        const nrpSel = patrimonioEditando && patrimonioEditando.origem === 'sala'
+            ? normalizeNRP(patrimonioEditando.nrp) : null;
+
+        resumo.textContent = `${itens.length} patrimônio(s) em "${sala}"${filtro ? ' (filtrado)' : ''}.`;
+
+        if (!itens.length) {
+            lista.innerHTML = '<div style="font-size:12px;color:var(--text-muted)">Nenhum patrimônio encontrado.</div>';
+            return;
+        }
+
+        lista.innerHTML = `
+            <div class="sala-tabela-wrap">
+                <table class="sala-tabela">
+                    <thead><tr><th>NRP</th><th>Nome do Item</th><th>Responsável</th><th></th></tr></thead>
+                    <tbody>
+                        ${itens.map(({ idx, row }) => `
+                            <tr class="${nrpSel && normalizeNRP(row[0]) === nrpSel ? 'linha-selecionada' : ''}">
+                                <td class="col-nrp">${escapeHtml(row[0] || '-')}</td>
+                                <td>${escapeHtml(row[1] || '-')}</td>
+                                <td>${escapeHtml(row[3] || '-')}</td>
+                                <td class="col-acao">
+                                    <button class="btn-selecionar" data-idx="${idx}">➜ Selecionar</button>
+                                </td>
+                            </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>`;
+    }
+
+    // Clique no botão lateral "Selecionar" de uma linha da sala
+    document.addEventListener('click', ev => {
+        const btn = ev.target.closest('#sala-lista .btn-selecionar');
+        if (!btn) return;
+        const row = coaudData[parseInt(btn.dataset.idx, 10)];
+        if (!row) return;
+        selecionarPatrimonioDaSala(row[0]);
+    });
+
+    function selecionarPatrimonioDaSala(nrpBruto) {
+        const n = normalizeNRP(nrpBruto);
+        const { idxS, rowS, idxC, rowC } = localizarNasAbas(n);
+        if (!rowC) { setProgress('Esse patrimônio não está mais em COAUD. Atualize a lista.'); return; }
+
+        document.getElementById("novo-patrimonio-container").style.display = "none";
+        patrimonioEditando = {
+            emSigmas: !!rowS, emCoaud: true,
+            rowSigmas: rowS, rowCoaud: rowC,
+            idxSigmas: idxS, idxCoaud: idxC,
+            rowExibida: rowC,
+            nrp: rowC[0],
+            origem: 'sala'
+        };
+        exibirFicha(rowC, rowS, rowC);
+        abrirEditor();
+        listarPatrimoniosDaSala();   // destaca a linha escolhida
+        setProgress(`Selecionado ${rowC[0]}. Altere sala, responsável e/ou nome do item e clique em Salvar.`);
+        document.getElementById('editor-section').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     window.addEventListener('load', () => {
@@ -489,6 +688,7 @@
         document.getElementById("login-section").style.display = "none";
         document.getElementById("busca-section").style.display = "block";
         document.getElementById("regras-info").style.display   = "flex";
+        atualizarVisibilidadeSala();
     }
 
     // ══ CARREGAR AMBAS AS ABAS ═══════════════════════════
@@ -526,6 +726,7 @@
             if (!r2.ok) { const e = await r2.json(); throw new Error(e.error?.message); }
             coaudData = (await r2.json()).values || [];
 
+            popularSalas();
             setProgress(`✅ SIGMAS: ${sigmasData.length - 1} registros | COAUD: ${coaudData.length - 1} registros.`);
             document.getElementById("spinner").style.display = "none";
             document.getElementById("patrimonioInput").focus();
@@ -553,14 +754,7 @@
         const n = normalizeNRP(nrp);
 
         // Localiza nas duas abas (necessário para aplicar as regras ao salvar)
-        const acharEm = (dados) => {
-            for (let i = 1; i < dados.length; i++) {
-                if (normalizeNRP(dados[i][0]) === n) return { idx: i, row: dados[i] };
-            }
-            return { idx: -1, row: null };
-        };
-        const { idx: idxS, row: rowS } = acharEm(sigmasData);
-        const { idx: idxC, row: rowC } = acharEm(coaudData);
+        const { idxS, rowS, idxC, rowC } = localizarNasAbas(n);
 
         // Esconde tudo
         document.getElementById("result-container").style.display = "none";
@@ -599,9 +793,28 @@
             rowSigmas: rowS, rowCoaud: rowC,
             idxSigmas: idxS, idxCoaud: idxC,
             rowExibida: rowExibida,
-            nrp: rowExibida[0]
+            nrp: rowExibida[0],
+            origem: 'busca'
         };
 
+        exibirFicha(rowExibida, rowS, rowC);
+        listarPatrimoniosDaSala();   // tira o destaque de uma seleção anterior
+        setProgress(`✅ Encontrado na aba ${abaAtual}. Presente em: ${rowS ? 'SIGMAS' : ''}${rowS && rowC ? ' + ' : ''}${rowC ? 'COAUD' : ''}.`);
+    }
+
+    function localizarNasAbas(n) {
+        const acharEm = (dados) => {
+            for (let i = 1; i < dados.length; i++) {
+                if (normalizeNRP(dados[i][0]) === n) return { idx: i, row: dados[i] };
+            }
+            return { idx: -1, row: null };
+        };
+        const { idx: idxS, row: rowS } = acharEm(sigmasData);
+        const { idx: idxC, row: rowC } = acharEm(coaudData);
+        return { idxS, rowS, idxC, rowC };
+    }
+
+    function exibirFicha(rowExibida, rowS, rowC) {
         const chipsHTML = [
             rowS ? '<span class="aba-info-chip chip-sigmas">📘 SIGMAS</span>' : '',
             rowC ? '<span class="aba-info-chip chip-coaud">📗 COAUD</span>' : ''
@@ -612,17 +825,16 @@
                 <span style="font-size:11px;color:var(--text-muted)">Exibindo dados da aba <strong>${abaAtual}</strong></span>
             </div>
             <div class="ficha-resultado">
-                <div class="campo"><strong>NRP</strong><span>${rowExibida[0] || '-'}</span></div>
-                <div class="campo"><strong>Material</strong><span>${rowExibida[1] || '-'}</span></div>
-                <div class="campo"><strong>Localização</strong><span>${rowExibida[2] || '-'}</span></div>
-                <div class="campo"><strong>Responsável</strong><span>${rowExibida[3] || '-'}</span></div>
+                <div class="campo"><strong>NRP</strong><span>${escapeHtml(rowExibida[0] || '-')}</span></div>
+                <div class="campo"><strong>Nome do Item</strong><span>${escapeHtml(rowExibida[1] || '-')}</span></div>
+                <div class="campo"><strong>Localização</strong><span>${escapeHtml(rowExibida[2] || '-')}</span></div>
+                <div class="campo"><strong>Responsável</strong><span>${escapeHtml(rowExibida[3] || '-')}</span></div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
                 <button onclick="abrirEditor()">✏ Editar</button>
             </div>
         `;
         document.getElementById("result-container").style.display = "block";
-        setProgress(`✅ Encontrado na aba ${abaAtual}. Presente em: ${rowS ? 'SIGMAS' : ''}${rowS && rowC ? ' + ' : ''}${rowC ? 'COAUD' : ''}.`);
     }
 
     function abrirFormularioNovo(nrp, material) {
@@ -638,6 +850,7 @@
     function abrirEditor() {
         if (!patrimonioEditando) return;
         const p = patrimonioEditando.rowExibida;
+        document.getElementById("editMaterial").value = p[1] || "";
         document.getElementById("novoLocal").value = p[2] || "";
         document.getElementById("responsavelInput").value = "";
         document.getElementById("responsavel-list").innerHTML = "";
@@ -652,6 +865,11 @@
     function cancelarEdicao() {
         document.getElementById("editor-section").style.display = "none";
         responsavelSelecionado = null;
+        if (patrimonioEditando && patrimonioEditando.origem === 'sala') {
+            document.getElementById("result-container").style.display = "none";
+            patrimonioEditando = null;
+            listarPatrimoniosDaSala();
+        }
         setProgress("Edição cancelada.");
     }
 
@@ -715,10 +933,12 @@
     async function salvarAlteracoes() {
         if (!patrimonioEditando) return;
 
-        const novoLocal = document.getElementById("novoLocal").value.trim();
-        const novoResp  = responsavelSelecionado || "";
-        const p         = patrimonioEditando;
+        const novoLocal    = document.getElementById("novoLocal").value.trim();
+        const novoMaterial = document.getElementById("editMaterial").value.trim();
+        const novoResp     = responsavelSelecionado || "";
+        const p            = patrimonioEditando;
 
+        if (!novoMaterial) { alert("O nome do item não pode ficar vazio."); return; }
         if (!novoLocal) { alert("Digite a nova localização."); return; }
         if (!accessToken || tokenExpirado()) {
             mostrarReconectar('Sessão expirada. Reconecte e clique em Salvar novamente — a edição continua na tela.');
@@ -729,9 +949,13 @@
         setProgress("Aplicando regras e salvando...");
 
         try {
-            const material  = (p.rowSigmas || p.rowCoaud)[1];
+            const materialAntigo = ((p.rowSigmas || p.rowCoaud)[1] || "").toString().trim();
+            const mudouNome = novoMaterial !== materialAntigo;
             const nrp       = p.nrp;
-            const linhaNova = [nrp, material, novoLocal, novoResp, gerarLog("sala/responsável")];
+            const acao      = mudouNome
+                ? `sala/responsável + nome do item (antes: ${materialAntigo || 'vazio'})`
+                : "sala/responsável";
+            const linhaNova = [nrp, novoMaterial, novoLocal, novoResp, gerarLog(acao)];
             const isNovoRespCoaud = ehResponsavelCoaud(novoResp);
 
             // ── SIGMAS: confere a linha ATUAL do NRP antes de gravar (nunca apaga) ──
@@ -752,13 +976,22 @@
             }
 
             document.getElementById("editor-section").style.display = "none";
-            document.getElementById("patrimonioInput").value = nrp;
+            const statusFinal = `✅ ${nrp} salvo. ${isNovoRespCoaud ? 'Presente em SIGMAS + COAUD.' : 'Saiu da COAUD — presente apenas em SIGMAS.'}`;
 
-            // Se saiu da COAUD e o usuário estava nessa aba, mostra em SIGMAS
-            if (!isNovoRespCoaud && abaAtual === 'COAUD') mudarAba('SIGMAS');
-            buscarPatrimonio();
+            if (p.origem === 'sala') {
+                // Continua na sala para transferir o próximo item
+                document.getElementById("result-container").style.display = "none";
+                patrimonioEditando = null;
+                popularSalas();
+            } else {
+                popularSalas();
+                document.getElementById("patrimonioInput").value = nrp;
+                // Se saiu da COAUD e o usuário estava nessa aba, mostra em SIGMAS
+                if (!isNovoRespCoaud && abaAtual === 'COAUD') mudarAba('SIGMAS');
+                buscarPatrimonio();
+            }
 
-            setProgress(`✅ Alterações salvas. ${isNovoRespCoaud ? 'Presente em SIGMAS + COAUD.' : 'Presente apenas em SIGMAS.'}`);
+            setProgress(statusFinal);
 
         } catch (error) {
             if (error.message === 'SESSAO_EXPIRADA') {
@@ -849,6 +1082,7 @@
             }
 
             document.getElementById("novo-patrimonio-container").style.display = "none";
+            popularSalas();
             document.getElementById("patrimonioInput").value = nrp;
 
             // Mostra o resultado numa aba onde ele exista
