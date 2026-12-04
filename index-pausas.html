@@ -221,6 +221,7 @@
                         <button class="cancelButton" style="margin:0" onclick="document.getElementById('pz-hora').value='';gerar()" title="Usar o horário da regra de cada turno">Usar regra</button>
                         <button class="cancelButton" style="margin:0" id="pz-btn-notif" onclick="pedirNotificacao()" title="Avisar no computador 30 e 10 min antes">🔔 Avisar</button>
                     </div>
+                    <div id="pz-agente" class="pz-muted" style="margin-top:6px;font-size:11px">🤖 Agente: —</div>
                 </div>
             </div>
 
@@ -279,6 +280,11 @@
                         <div>
                             <h3>Autorizados no Ulysses — Manhã</h3>
                             <textarea id="cfg-uly-manha"></textarea>
+                        </div>
+                        <div style="grid-column: 1 / -1">
+                            <h3>Restrições de quem cobre (com justificativa)</h3>
+                            <textarea id="cfg-restricoes" style="min-height:90px" placeholder="Adson Miranda dos Anjos = só plenários 1-16 | limitação física&#10;Fulano de Tal = não Salão Nobre | motivo&#10;Beltrano = só Ulysses | motivo"></textarea>
+                            <div class="pz-muted">Uma por linha: <b>Nome = regra | justificativa</b>. Regras entendidas: <i>só plenários 1-16</i>, <i>não &lt;sala&gt;</i>, <i>só &lt;sala&gt;</i>. O sistema nunca escolhe a pessoa fora da regra; se você escolher à mão, ele avisa.</div>
                         </div>
                         <div>
                             <h3>Nunca disponíveis para cobrir</h3>
@@ -375,6 +381,10 @@ const CFG_PADRAO = {
                 'Isaias Pereira Soares','Bruno Fernandes Braga','Bruno Rodrigues do Prado','Arley Carvalho Alves','Leandro Calixto da Silva'],
         manha: [],
     },
+    // Restrições de quem cobre (regra + justificativa). Regras: "só plenários 1-16", "não Salão Nobre", "só Ulysses"
+    restricoes: [
+        { nome: 'Adson Miranda dos Anjos', regra: 'só plenários 1-16', justificativa: 'limitação física: não vai aos locais mais distantes' },
+    ],
     nuncaDisponiveis: ['Breno Doria Felicio','Antonio Batista Ângelo'],
     equipeManual: [],
     tiposSemPausa: ['desligar equipamento', 'ligar equipamento', 'montagem de equipamento', 'desmontagem de equipamento'],
@@ -788,6 +798,31 @@ const PausasCore = (() => {
     }
     function mesmaData(a, b) { const x = partesData(a), y = partesData(b); return !!(x && y && x[0] === y[0] && x[1] === y[1] && x[2] === y[2]); }
 
+    // ── Restrições de quem cobre ────────────────────────────────
+    //  { nome, regra, justificativa }  — regra: "só plenários 1-16" | "não Salão Nobre" | "só Ulysses"
+    const semAcento = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    function restricoesDe(nome, cfg) {
+        return (cfg.restricoes || []).filter(r => r && r.nome && r.regra && pontuarNome(r.nome, nome) > 0);
+    }
+    function regraPermite(regra, local) {
+        const rg = semAcento(regra);
+        const salas = String(local || '').split(' + ');
+        const faixa = /plen\w*\s*(\d+)\s*(?:a|-|ate|até|ao)\s*(\d+)/.exec(rg);
+        if (faixa) {
+            const a = Math.min(+faixa[1], +faixa[2]), b = Math.max(+faixa[1], +faixa[2]);
+            return salas.every(sl => { const i = infoLocal(sl); return /plen/.test(semAcento(sl)) && !i.ulysses && i.numero != null && i.numero >= a && i.numero <= b; });
+        }
+        const nao = /^(nao|nunca)\s+(?:no |na |nos |nas |o |a |ao )?(.+)$/.exec(rg);
+        if (nao) return salas.every(sl => !salaKey(sl).includes(salaKey(nao[2])) && !(/ulyss|ulisses/.test(nao[2]) && infoLocal(sl).ulysses));
+        const so = /^(so|somente|apenas)\s+(?:no |na |nos |nas |o |a |ao )?(.+)$/.exec(rg);
+        if (so) return salas.every(sl => salaKey(sl).includes(salaKey(so[2])) || (/ulyss|ulisses/.test(so[2]) && infoLocal(sl).ulysses));
+        return true;   // regra que o sistema não entende: não bloqueia (aparece como observação)
+    }
+    function podeCobrir(nome, local, cfg) {
+        const bloqueio = restricoesDe(nome, cfg).find(r => !regraPermite(r.regra, local));
+        return bloqueio ? { ok: false, regra: bloqueio.regra, justificativa: bloqueio.justificativa || '' } : { ok: true };
+    }
+
     // ── Planejador ──────────────────────────────────────────────
     //  entrada: { pessoas (com regras), reunioes, periodo, cfg, travas, incluir, excluir, horaPausa }
     function planejar(e) {
@@ -1015,7 +1050,7 @@ const PausasCore = (() => {
                 usar(q.c, x, ini);
                 q.h = ini + x.dur;
                 feitas.add(x.id);
-                pausas.push({ ...x, ini, fim: ini + x.dur, cobertura: q.c.nome, manual: false, planilha: true });
+                pausas.push({ ...x, ini, fim: ini + x.dur, cobertura: q.c.nome, manual: false, planilha: true, porque: 'INTERVALO lançado na planilha' });
             });
         });
 
@@ -1025,21 +1060,26 @@ const PausasCore = (() => {
             const ini = c ? Math.max(n.pref, c.livreEm) : n.pref;
             if (c) usar(c, n, ini);
             feitas.add(n.id);
-            pausas.push({ ...n, ini, fim: ini + n.dur, cobertura: travas[n.id], manual: true });
+            const pc = podeCobrir(travas[n.id], n.local, cfg);
+            if (!pc.ok) avisos.push({ tipo: 'alerta', txt: `${travas[n.id]} tem a restrição "${pc.regra}"${pc.justificativa ? ' (' + pc.justificativa + ')' : ''} e foi escolhido para ${n.local}.` });
+            pausas.push({ ...n, ini, fim: ini + n.dur, cobertura: travas[n.id], manual: true, porque: pc.ok ? 'escolha manual' : `escolha manual — fere a restrição "${pc.regra}"` });
         });
 
         // 3c) cobertura dispensada à mão (ex.: os do Ulysses se revezam sozinhos)
         necessidades.filter(n => dispensadas[n.id] && !feitas.has(n.id)).forEach(n => {
             feitas.add(n.id);
-            pausas.push({ ...n, ini: n.pref, fim: n.pref + n.dur, cobertura: null, manual: false, dispensada: true });
+            pausas.push({ ...n, ini: n.pref, fim: n.pref + n.dur, cobertura: null, manual: false, dispensada: true, porque: 'cobertura dispensada' });
         });
 
         // 3d) restante automático
         necessidades.filter(n => !feitas.has(n.id)).forEach(n => {
             let melhor = null, melhorPts = Infinity, melhorIni = null;
+            const barrados = [];
             candidatos.forEach(c => {
                 if (c.nome === n.operador || c.soIntervalo) return;   // em reunião: só faz o INTERVALO lançado
                 if (n.ulysses && !c.podeUlysses) return;
+                const pc = podeCobrir(c.nome, n.local, cfg);
+                if (!pc.ok) { barrados.push(`${c.nome.split(' ')[0]} (${pc.regra})`); return; }
                 const ini = Math.max(n.pref, c.livreEm);
                 if (ini - n.pref > Math.max(maxAtraso, n.ulysses && cfg.ulyssesModo === 'sequencial' ? 90 : 0) || !cabe(c, ini, n.dur)) return;
                 let pts = (ini - n.pref);
@@ -1051,12 +1091,24 @@ const PausasCore = (() => {
                 pts += c.n * 0.5;
                 if (pts < melhorPts) { melhorPts = pts; melhor = c; melhorIni = ini; }
             });
+            const notaBarrados = barrados.length ? `fora por restrição: ${barrados.join(', ')}` : '';
             if (melhor) {
+                const c = melhor, motivos = [];
+                if (melhorIni > n.pref) motivos.push(`pausa adiada ${melhorIni - n.pref} min (ninguém livre às ${fmt(n.pref)})`);
+                if (n.ulysses && cfg.ulyssesModo === 'sequencial' && c.ultimoBloco === 'ulysses') motivos.push('cobre o Ulysses em sequência');
+                else if (c.ultimoBloco && c.ultimoBloco === n.bloco && (n.bloco === 'par' || n.bloco === 'impar')) motivos.push(`segue no bloco ${n.bloco === 'par' ? 'par' : 'ímpar'}`);
+                if (n.ulysses) motivos.push('autorizado no Ulysses');
+                motivos.push(c.livreAte != null ? `livre até ${fmt(c.livreAte - (+cfg.margemMin || 0))} (reunião ${fmt(c.livreAte)})` : (c.n ? `livre (${c.n + 1}ª cobertura dele)` : 'livre e sem cobertura ainda'));
+                if (c.jaEscalado) motivos.push('já escalado hoje — usado por falta de outro');
+                if (c.periodo !== periodo) motivos.push('de outro turno');
+                const rs = restricoesDe(c.nome, cfg); if (rs.length) motivos.push(`respeita: ${rs.map(r => r.regra).join('; ')}`);
+                if (notaBarrados) motivos.push(notaBarrados);
                 usar(melhor, n, melhorIni);
-                pausas.push({ ...n, ini: melhorIni, fim: melhorIni + n.dur, cobertura: melhor.nome, manual: false });
+                pausas.push({ ...n, ini: melhorIni, fim: melhorIni + n.dur, cobertura: melhor.nome, manual: false, porque: motivos.join(' · ') });
             } else {
-                pausas.push({ ...n, ini: n.pref, fim: n.pref + n.dur, cobertura: null, manual: false });
-                avisos.push({ tipo: 'alerta', txt: `Sem cobertura disponível para ${n.operador} (${n.local})${n.ulysses ? ' — só autorizados do Ulysses' : ''}.` });
+                pausas.push({ ...n, ini: n.pref, fim: n.pref + n.dur, cobertura: null, manual: false,
+                    porque: ['ninguém livre e permitido nesse horário', n.ulysses ? 'Ulysses: só autorizados' : '', notaBarrados].filter(Boolean).join(' · ') });
+                avisos.push({ tipo: 'alerta', txt: `Sem cobertura disponível para ${n.operador} (${n.local})${n.ulysses ? ' — só autorizados do Ulysses' : ''}${notaBarrados ? ' — ' + notaBarrados : ''}.` });
             }
         });
 
@@ -1085,7 +1137,7 @@ const PausasCore = (() => {
         return { pausas, candidatos, opcoes, avisos, intervaloTxt, jaEscaladoTxt, diag, ocupados: [...ocupados.keys()].filter(n => ocupados.get(n) - (+cfg.margemMin || 0) <= refPausa) };
     }
 
-    return { salaKey, lerReunioesTexto, lerEscalaTexto, juntarEscalas, lerEscalaJson, dataDoTitulo, equipeNorm, mesmaData, hm, fmt, norm, pontuarNome, acharPessoa, estaNaLista, lerEscala, aplicarRegras, tipoDia, infoLocal, lerReunioes, detectarColunas, planejar };
+    return { podeCobrir, restricoesDe, regraPermite, salaKey, lerReunioesTexto, lerEscalaTexto, juntarEscalas, lerEscalaJson, dataDoTitulo, equipeNorm, mesmaData, hm, fmt, norm, pontuarNome, acharPessoa, estaNaLista, lerEscala, aplicarRegras, tipoDia, infoLocal, lerReunioes, detectarColunas, planejar };
 })();
 
 </script>
@@ -1104,7 +1156,9 @@ const ABAS = {
     equipes:  { nome: 'PAUSAS_EQUIPES',  cab: ['nome', 'equipe (36h/18h)', 'atualizado em', 'origem'] },
     regras:   { nome: 'PAUSAS_REGRAS',   cab: ['periodo', 'dias', 'inicio', 'fim', 'pausaMin', 'pausaInicio', 'equipe', 'aConfirmar'] },
     escala:   { nome: 'PAUSAS_ESCALA',   cab: ['data', 'nome', 'periodo', 'inicio', 'equipe', 'ulysses', 'obs', 'fonte', 'salvo em'] },
-    registro: { nome: 'PAUSAS_REGISTRO', cab: ['data', 'periodo', 'inicio', 'fim', 'sala', 'operador', 'equipe', 'minutos', 'cobertura', 'origem', 'registrado em', 'por'] },
+    estado:   { nome: 'PAUSAS_ESTADO',   cab: ['data', 'periodo', 'estado (JSON)', 'atualizado em', 'por'] },
+    proposta: { nome: 'PAUSAS_PROPOSTA', cab: ['data', 'periodo', 'id', 'inicio', 'fim', 'sala', 'operador', 'equipe', 'minutos', 'cobertura', 'situação', 'por quê', 'gerado em'] },
+    registro: { nome: 'PAUSAS_REGISTRO', cab: ['data', 'periodo', 'inicio', 'fim', 'sala', 'operador', 'equipe', 'minutos', 'cobertura', 'origem', 'registrado em', 'por', 'sugestão do sistema', 'por quê / justificativa'] },
 };
 const LS = { cfg: 'pausas_cfg_v1', escalas: 'pausas_escalas_v2', manual: 'pausas_manual_v1', registrado: 'pausas_registrado_v1' };
 const { fmt, hm } = PausasCore;
@@ -1127,6 +1181,7 @@ let cfg = Object.assign(JSON.parse(JSON.stringify(CFG_PADRAO)), lerLS(LS.cfg, {}
 if (!cfg.colunasTravadas) delete cfg.colunasFixas;
 if (cfg.margemMin == null || +cfg.margemMin === 10) cfg.margemMin = 60;   // regra nova: 1 h antes da reunião
 if (/AKfycbwTx0kO/.test(cfg.urlEscalaChefe || '')) cfg.urlEscalaChefe = '';
+if (!Array.isArray(cfg.restricoes)) cfg.restricoes = JSON.parse(JSON.stringify(CFG_PADRAO.restricoes));
 CFG_PADRAO.tiposSemPausa.forEach(x => { if (cfg.tiposSemPausa && !cfg.tiposSemPausa.includes(x)) cfg.tiposSemPausa.push(x); });
 ['tiposSemPausa', 'ulyssesModo', 'avisoMin', 'urlEscalaChefe', 'principalEhUlysses'].forEach(k => { if (cfg[k] == null) cfg[k] = CFG_PADRAO[k]; });
 
@@ -1245,6 +1300,8 @@ async function carregarCfgDaPlanilha() {
     const lista = k => listas.filter(r => r[0] === k).map(r => (r[1] || '').trim()).filter(Boolean);
     cfg.ulyssesAutorizados = { tarde: lista('ulysses_tarde'), manha: lista('ulysses_manha') };
     cfg.nuncaDisponiveis = lista('nunca_disponiveis');
+    const rs = listas.filter(r => r[0] === 'restricao' && r[1]).map(r => lerLinhaRestricao(`${r[1]} = ${r[2] || ''}`)).filter(Boolean);
+    if (rs.length || listas.some(r => r[0] === 'restricao')) cfg.restricoes = rs;
     listas.filter(r => r[0] === 'parametro').forEach(([, k, v]) => {
         if (!k) return;
         try { cfg[k] = JSON.parse(v); } catch (e) { cfg[k] = v; }
@@ -1263,6 +1320,7 @@ async function salvarCfgNaPlanilha() {
         ...(cfg.ulyssesAutorizados.tarde || []).map(n => ['ulysses_tarde', n, '']),
         ...(cfg.ulyssesAutorizados.manha || []).map(n => ['ulysses_manha', n, '']),
         ...(cfg.nuncaDisponiveis || []).map(n => ['nunca_disponiveis', n, '']),
+        ...(cfg.restricoes || []).map(r => ['restricao', r.nome, `${r.regra}${r.justificativa ? ' | ' + r.justificativa : ''}`]),
         ...PARAMS.filter(k => cfg[k] !== undefined).map(k => ['parametro', k, JSON.stringify(cfg[k])]),
     ];
     const rotulo = e => e === 'TQQ' ? '18h' : '36h';
@@ -1317,7 +1375,8 @@ async function registrarPausas(manualmente) {
         const todas = await lerAba(ABAS.registro);
         const outras = todas.filter(r => !(r[0] === escala.data && r[1] === periodo));
         const origem = p => p.planilha ? 'INTERVALO lançado' : p.confirmada ? 'confirmado' : p.manual ? 'escolha manual' : 'automático';
-        const novas = ultimo.res.pausas.map(p => [escala.data, periodo, fmt(p.ini), fmt(p.fim), p.local, p.operador, p.equipe === 'TQQ' ? '18h' : '36h', p.dur, p.dispensada ? 'DISPENSADA' : (p.cobertura || 'SEM COBERTURA'), origem(p), carimbo(), quem()]);
+        const novas = ultimo.res.pausas.map(p => [escala.data, periodo, fmt(p.ini), fmt(p.fim), p.local, p.operador, p.equipe === 'TQQ' ? '18h' : '36h', p.dur, p.dispensada ? 'DISPENSADA' : (p.cobertura || 'SEM COBERTURA'), origem(p), carimbo(), quem(),
+            (manual.sugerido || {})[p.id] || (p.manual ? '' : p.cobertura || ''), (manual.justificativas || {})[p.id] || p.porque || '']);
         await gravarAba(ABAS.registro, [...outras, ...novas]);
         const reg = lerLS(LS.registrado, {}); reg[escala.data + '|' + periodo] = carimbo(); gravarLS(LS.registrado, reg);
         info.textContent = `✔ ${novas.length} pausa(s) registradas às ${agora().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`;
@@ -1337,6 +1396,7 @@ async function aoConectar() {
         Object.values(escalas).filter(e => e.data !== hojeTxt() && e.pendenteNuvem).forEach(e => guardarEscalaNaPlanilha(e).then(() => { e.pendenteNuvem = false; gravarLS(LS.escalas, escalas); }).catch(() => {}));
         setProgress('☁ ' + msg);
         gerar();
+        receberEstado();
     } catch (err) { setProgress('Planilha: ' + err.message); }
 }
 
@@ -1507,7 +1567,7 @@ function escaladosDoDia() {
 
 async function carregarReunioes() {
     const pDia = lerPainel().then(v => { valoresDia = v; }).catch(e => console.warn('Escala de Áudio (dia):', e.message));
-    try { await carregarReunioesFontes(); } finally { await pDia; if (valoresReunioes) gerar(); }
+    try { await carregarReunioesFontes(); } finally { await pDia; if (valoresReunioes) gerar(); receberEstado(); }
 }
 
 async function carregarReunioesFontes() {
@@ -1622,7 +1682,7 @@ function definirPeriodo(p, peloUsuario) {
 }
 const ulyModo = () => manual.ulyModo || cfg.ulyssesModo || 'juntos';
 function marcarUlyModo() { document.querySelectorAll('#pz-uly-modo button').forEach(b => b.classList.toggle('ativo', b.dataset.m === ulyModo())); }
-function definirUlyModo(m) { manual.ulyModo = m; salvarManual(); marcarUlyModo(); gerar(); }
+function definirUlyModo(m) { manual.ulyModo = m; salvarManual(true); marcarUlyModo(); gerar(); }
 
 function estadoPausa(p) {
     if (!escala || escala.data !== hojeTxt()) return null;     // relógio só vale para a escala de hoje
@@ -1693,7 +1753,7 @@ function gerar() {
         tbody.innerHTML = res.pausas.map(p => {
             const tagEq = `<span class="pz-tag ${p.equipe === 'TQQ' ? 'tqq' : 't36'}">${p.equipe === 'TQQ' ? '18h' : '36h'} · ${p.dur}′</span>` + (p.aConfirmar ? '<span class="pz-tag conf">a confirmar</span>' : '');
             const tagBl = p.bloco === 'ulysses' ? '<span class="pz-tag uly">Ulysses</span>' : p.bloco === 'par' ? '<span class="pz-tag par">par</span>' : p.bloco === 'impar' ? '<span class="pz-tag impar">ímpar</span>' : '';
-            const opts = res.opcoes.filter(o => o.nome !== p.operador && (!p.ulysses || o.podeUlysses))
+            const opts = res.opcoes.filter(o => o.nome !== p.operador && (!p.ulysses || o.podeUlysses) && (PausasCore.podeCobrir(o.nome, p.local, cfg).ok || o.nome === p.cobertura))
                 .sort((a, b) => (a.jaEscalado ? 1 : 0) - (b.jaEscalado ? 1 : 0) || a.nome.localeCompare(b.nome))
                 .map(o => `<option value="${esc(o.nome)}" ${o.nome === p.cobertura ? 'selected' : ''}>${esc(o.nome)}${o.intervalo ? ` (INTERVALO ${esc(o.intervalo)})` : ''}${o.jaEscalado ? ` (já escalado hoje: ${esc(o.jaEscalado)})` : ''}${o.livreAte != null ? ` (livre até ${fmt(o.livreAte - (+cfg.margemMin || 0))}, reunião ${fmt(o.livreAte)})` : ''}</option>`).join('');
             const sel = p.dispensada
@@ -1708,7 +1768,7 @@ function gerar() {
                 <td class="pz-hora">${fmt(p.ini)}–${fmt(p.fim)}<span class="pz-est"></span></td>
                 <td>${esc(p.local)} ${tagBl}<div class="pz-muted">${esc(p.evento).slice(0, 70)}</div></td>
                 <td>${esc(p.operador)} ${tagEq}</td>
-                <td>${p.cobertura || p.dispensada ? '' : '<span class="pz-semcob">SEM COBERTURA</span><br>'}${sel}${p.manual ? ' <span class="pz-muted">✋</span>' : ''}${p.avisoIntervalo ? `<div style="color:#fbbf24;font-size:11.5px;margin-top:3px">⚠ ${esc(p.avisoIntervalo)}</div>` : ''}</td>
+                <td>${p.cobertura || p.dispensada ? '' : '<span class="pz-semcob">SEM COBERTURA</span><br>'}${sel}${p.manual ? ' <span class="pz-muted">✋</span>' : ''}${p.avisoIntervalo ? `<div style="color:#fbbf24;font-size:11.5px;margin-top:3px">⚠ ${esc(p.avisoIntervalo)}</div>` : ''}${celulaPorque(p)}</td>
                 <td class="pz-noprint" style="white-space:nowrap">${p.planilha || p.dispensada ? '' : p.confirmada
                     ? `<button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="confirmarCob(this.dataset.id,'')" title="Destravar para mudar a cobertura">✏ editar</button>`
                     : p.cobertura ? `<button style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" data-c="${esc(p.cobertura)}" onclick="confirmarCob(this.dataset.id,this.dataset.c)" title="Confirmar esta cobertura">✔ confirmar</button>` : ''}${p.manual && !p.confirmada ? `<button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="travar(this.dataset.id,'')">↺ auto</button>` : ''}${p.planilha ? '' : p.dispensada
@@ -1749,7 +1809,7 @@ function gerar() {
 function montarTexto(res) {
     const dia = escala ? escala.titulo.replace(/^.*?-\s*/, '') : '';
     const linhas = [`*Pausas — ${periodo === 'manha' ? 'Manhã' : 'Tarde'}* (${dia})`, ''];
-    res.pausas.forEach(p => linhas.push(`${fmt(p.ini)}–${fmt(p.fim)} | ${p.local} | ${curto(p.operador)} (${p.dur}′) → ${p.dispensada ? 'cobertura dispensada' : p.cobertura ? curto(p.cobertura) : '❗SEM COBERTURA'}${p.planilha ? ' ✔ (já lançado)' : p.confirmada ? ' ✔' : ''}`));
+    res.pausas.forEach(p => linhas.push(`${fmt(p.ini)}–${fmt(p.fim)} | ${p.local} | ${curto(p.operador)} (${p.dur}′) → ${p.dispensada ? 'cobertura dispensada' : p.cobertura ? curto(p.cobertura) : '❗SEM COBERTURA'}${p.planilha ? ' ✔ (já lançado)' : p.confirmada ? ' ✔' : ''}${(manual.justificativas || {})[p.id] ? ` — ${manual.justificativas[p.id]}` : ''}`));
     return linhas.join('\n');
 }
 
@@ -1829,7 +1889,49 @@ function copiarTexto() {
     const t = document.getElementById('pz-texto');
     navigator.clipboard.writeText(t.value).then(() => setProgress('📋 Copiado.'), () => { t.select(); document.execCommand('copy'); });
 }
-function salvarManual() { manual.chave = escala ? escala.titulo : ''; gravarLS(LS.manual, manual); }
+function salvarManual(mudouPeloUsuario) {
+    manual.chave = escala ? escala.titulo : '';
+    if (mudouPeloUsuario) { manual.atualizadoMs = Date.now(); manual.por = quem(); enviarEstadoDepois(); }
+    gravarLS(LS.manual, manual);
+}
+
+// ══ Estado do dia na planilha (aba PAUSAS_ESTADO): confirmações, dispensas, escolhas e justificativas.
+//    Outros computadores e o agente automático leem daqui.
+let timerEstado = null;
+function enviarEstadoDepois() { clearTimeout(timerEstado); timerEstado = setTimeout(enviarEstado, 1500); }
+async function enviarEstado() {
+    if (!conectado() || !escala) return;
+    try {
+        await garantirAbas();
+        const linhas = (await lerAba(ABAS.estado)).filter(r => !(r[0] === escala.data && r[1] === periodo));
+        linhas.push([escala.data, periodo, JSON.stringify(manual), new Date(manual.atualizadoMs || Date.now()).toLocaleString('pt-BR'), manual.por || quem()]);
+        await gravarAba(ABAS.estado, linhas.slice(-120));   // guarda ~2 meses
+    } catch (e) { console.warn('Estado não enviado:', e.message); }
+}
+async function receberEstado() {
+    if (!conectado() || !escala) return;
+    // Quando o agente automático rodou pela última vez (aba PAUSAS_PROPOSTA)
+    lerAba(ABAS.proposta).then(rows => {
+        const minhas = rows.filter(r => r[0] === escala.data && r[1] === periodo);
+        const el = document.getElementById('pz-agente');
+        if (!minhas.length) { el.textContent = '🤖 Agente: ainda não rodou para este período hoje'; return; }
+        const em = minhas[minhas.length - 1][12] || '';
+        const semCob = minhas.filter(r => r[10] === 'SEM COBERTURA').length;
+        el.textContent = `🤖 Agente: proposta gerada às ${em.split(' ').pop()} (${minhas.length} pausa(s)${semCob ? `, ${semCob} sem cobertura` : ''})`;
+    }).catch(() => {});
+    try {
+        await garantirAbas();
+        const r = (await lerAba(ABAS.estado)).find(x => x[0] === escala.data && x[1] === periodo);
+        if (!r) return;
+        const remoto = JSON.parse(r[2] || '{}');
+        if ((remoto.atualizadoMs || 0) > (manual.atualizadoMs || 0)) {
+            manual = Object.assign({ travas: {}, incluir: [], excluir: [] }, remoto);
+            gravarLS(LS.manual, manual);
+            marcarUlyModo(); gerar();
+            setProgress(`☁ Escolhas atualizadas de outro computador (${remoto.por || '—'}, ${r[3]})`);
+        }
+    } catch (e) { console.warn('Estado não recebido:', e.message); }
+}
 // Ordem fixa: plenários numerados (decrescente por padrão), depois Ulysses (sempre junto), depois as outras salas
 function ordenarPorSala(pausas) {
     const desc = (cfg.ordemSalas || 'desc') === 'desc';
@@ -1855,23 +1957,66 @@ function confirmarCob(id, nome) {
     manual.confirmadas = manual.confirmadas || {};
     if (nome) { manual.confirmadas[id] = nome; manual.travas[id] = nome; }
     else delete manual.confirmadas[id];            // editar: destrava, mantendo a pessoa escolhida
-    salvarManual(); gerar();
+    salvarManual(true); gerar();
 }
 function dispensar(id, sim) {
     manual.dispensadas = manual.dispensadas || {};
     if (sim) { manual.dispensadas[id] = true; delete manual.travas[id]; if (manual.confirmadas) delete manual.confirmadas[id]; } else delete manual.dispensadas[id];
-    salvarManual(); gerar();
+    salvarManual(true); gerar();
 }
-function travar(id, nome) { if (nome) manual.travas[id] = nome; else delete manual.travas[id]; salvarManual(); gerar(); }
+function celulaPorque(p) {
+    const just = (manual.justificativas || {})[p.id] || '';
+    const sug = (manual.sugerido || {})[p.id];
+    if (p.manual && !p.planilha && !p.dispensada) {
+        return `<div class="pz-porque" style="margin-top:4px">
+            ${sug && sug !== p.cobertura ? `<div class="pz-muted" style="font-size:11px">sistema tinha sugerido: ${esc(sug)}</div>` : ''}
+            ${p.confirmada ? (just ? `<div class="pz-muted" style="font-size:11px">📝 ${esc(just)}</div>` : '')
+              : `<input type="text" class="pz-just" data-id="${esc(p.id)}" value="${esc(just)}" placeholder="por que esta escolha? (opcional)"
+                   onchange="justificar(this.dataset.id, this.value)" style="margin:2px 0 0;padding:3px 6px;font-size:11px;width:100%;max-width:330px">
+                 ${sug && sug !== p.cobertura ? `<button class="cancelButton" style="margin:2px 0 0;padding:2px 7px;font-size:10.5px" data-id="${esc(p.id)}" onclick="virarRegra(this.dataset.id)" title="Transformar em regra permanente sobre ${esc(sug)}">📌 virar regra</button>` : ''}`}
+            ${p.porque && /fere/.test(p.porque) ? `<div style="color:#fbbf24;font-size:11px">⚠ ${esc(p.porque)}</div>` : ''}
+        </div>`;
+    }
+    return p.porque && !p.planilha && !p.dispensada ? `<div class="pz-muted" style="font-size:11px;margin-top:3px;max-width:420px">💡 ${esc(p.porque)}</div>` : '';
+}
+function justificar(id, txt) {
+    manual.justificativas = manual.justificativas || {};
+    if (txt.trim()) manual.justificativas[id] = txt.trim(); else delete manual.justificativas[id];
+    salvarManual(true);
+}
+// Transforma a justificativa em regra permanente sobre quem o sistema tinha sugerido
+async function virarRegra(id) {
+    const sug = (manual.sugerido || {})[id];
+    const just = (manual.justificativas || {})[id] || '';
+    const p = ultimo && ultimo.res.pausas.find(x => x.id === id);
+    const nome = prompt('Regra permanente para quem?', sug || '');
+    if (!nome) return;
+    const regra = prompt(`Regra para ${nome}:\n\nExemplos:\n  só plenários 1-16\n  não ${p ? p.local : 'Salão Nobre'}\n  só Ulysses`, p ? `não ${p.local.split(' + ')[0]}` : '');
+    if (!regra) return;
+    const justificativa = prompt('Justificativa (fica registrada junto com a regra):', just) || just;
+    cfg.restricoes = cfg.restricoes || [];
+    cfg.restricoes.push({ nome: nome.trim(), regra: regra.trim(), justificativa: justificativa.trim() });
+    gravarLS(LS.cfg, cfg);
+    desenharCfg(); gerar();
+    setProgress(`📌 Regra criada: ${nome} = ${regra}`);
+    if (conectado()) { try { await salvarCfgNaPlanilha(); setProgress(`📌 Regra criada e salva na planilha: ${nome} = ${regra}`); } catch (e) {} }
+}
+function travar(id, nome) {
+    manual.sugerido = manual.sugerido || {};
+    if (nome && !manual.travas[id] && !manual.sugerido[id]) {
+        const atual = ultimo && ultimo.res.pausas.find(x => x.id === id);
+        if (atual && atual.cobertura) manual.sugerido[id] = atual.cobertura;   // o que o automático tinha escolhido
+    }
+    if (!nome) { delete (manual.justificativas || {})[id]; delete manual.sugerido[id]; } if (nome) manual.travas[id] = nome; else delete manual.travas[id]; salvarManual(true); gerar(); }
 function alternarExcluir(n) {
     const i = manual.excluir.indexOf(n);
     if (i >= 0) manual.excluir.splice(i, 1); else { manual.excluir.push(n); manual.incluir = manual.incluir.filter(x => x !== n); }
-    salvarManual(); gerar();
+    salvarManual(true); gerar();
 }
 function alternarIncluir(n) {
     const i = manual.incluir.indexOf(n);
     if (i >= 0) manual.incluir.splice(i, 1); else { manual.incluir.push(n); manual.excluir = manual.excluir.filter(x => x !== n); }
-    salvarManual(); gerar();
+    salvarManual(true); gerar();
 }
 
 // ══════════════════════════════════════════════════════
@@ -1886,6 +2031,7 @@ function desenharCfg() {
     document.getElementById('cfg-uly-tarde').value = (cfg.ulyssesAutorizados.tarde || []).join('\n');
     document.getElementById('cfg-uly-manha').value = (cfg.ulyssesAutorizados.manha || []).join('\n');
     document.getElementById('cfg-nunca').value = (cfg.nuncaDisponiveis || []).join('\n');
+    document.getElementById('cfg-restricoes').value = (cfg.restricoes || []).map(r => `${r.nome} = ${r.regra}${r.justificativa ? ' | ' + r.justificativa : ''}`).join('\n');
     document.getElementById('cfg-equipe').value = (cfg.equipeManual || []).slice().sort((a, b) => a.nome.localeCompare(b.nome))
         .map(o => `${o.nome} = ${o.equipe === 'TQQ' ? '18h' : '36h'}`).join('\n');
     document.getElementById('cfg-status').value = cfg.statusIgnorar.join(', ');
@@ -1932,6 +2078,7 @@ function desenharColunas() {
 async function salvarCfgDaTela() {
     cfg.ulyssesAutorizados = { tarde: linhasDe('cfg-uly-tarde'), manha: linhasDe('cfg-uly-manha') };
     cfg.nuncaDisponiveis = linhasDe('cfg-nunca');
+    cfg.restricoes = linhasDe('cfg-restricoes').map(lerLinhaRestricao).filter(Boolean);
     const antes = cfg.equipeManual || [];
     cfg.equipeManual = linhasDe('cfg-equipe').map(l => {
         const [nome, eq] = l.split('=').map(s => (s || '').trim());
@@ -1968,6 +2115,12 @@ async function salvarCfgDaTela() {
     } else setProgress('💾 Salvo só neste computador (conecte com o Google para compartilhar).');
 }
 
+function lerLinhaRestricao(l) {
+    const i = l.indexOf('='); if (i < 0) return null;
+    const nome = l.slice(0, i).trim(), resto = l.slice(i + 1);
+    const [regra, ...just] = resto.split('|');
+    return nome && regra.trim() ? { nome, regra: regra.trim(), justificativa: just.join('|').trim() } : null;
+}
 function preencherEquipes() {
     if (!escala) return;
     const ps = PausasCore.aplicarRegras(escala.pessoas, escala.diaSemana, cfg);
