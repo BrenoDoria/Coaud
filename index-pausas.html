@@ -354,7 +354,7 @@
                     </div>
 
                     <div class="pz-row" style="margin-top:14px">
-                        <button onclick="salvarCfgDaTela()">💾 Salvar configurações</button>
+                        <span id="cfg-status-salvo" class="pz-muted" style="font-size:12px">As mudanças são salvas sozinhas.</span>
                         <button class="cancelButton" onclick="exportarCfg()">⬇ Exportar</button>
                         <button class="cancelButton" onclick="document.getElementById('cfg-import').click()">⬆ Importar</button>
                         <input type="file" id="cfg-import" accept="application/json" style="display:none">
@@ -1320,17 +1320,35 @@ async function gravarAba(a, linhas) {
     await api(`/values/${encodeURIComponent(a.nome + '!A:Z')}:clear`, { method: 'POST', body: '{}' });
     await api(`/values/${encodeURIComponent(a.nome + '!A1')}?valueInputOption=RAW`, { method: 'PUT', body: JSON.stringify({ values: [a.cab, ...linhas] }) });
 }
+function marcarCfg() { cfg.atualizadoMs = Date.now(); cfg.atualizadoPor = quem(); }
+// Puxa regras novas de outro computador (sem atrapalhar quem está digitando na configuração)
+async function sincronizarCfg() {
+    if (!conectado()) return;
+    try {
+        const r = await carregarCfgDaPlanilha(false);
+        const editando = document.activeElement && document.activeElement.closest && document.activeElement.closest('.pz-cfg');
+        if (r.mudou && !editando) { desenharCfg(); gerar(); setProgress('☁ Regras atualizadas da planilha' + (cfg.atualizadoPor ? ` (mudadas por ${cfg.atualizadoPor})` : '') + '.'); }
+    } catch (e) {}
+}
 const carimbo = () => agora().toLocaleString('pt-BR');
 const quem = () => (lerLS('usuarioLogado', {}) || {}).nome || '';
 
 // Planilha → cfg
-async function carregarCfgDaPlanilha() {
+async function carregarCfgDaPlanilha(forcar) {
     await garantirAbas();
     const [listas, equipes, regras] = await Promise.all([lerAba(ABAS.listas), lerAba(ABAS.equipes), lerAba(ABAS.regras)]);
     if (!listas.length && !equipes.length && !regras.length) {   // planilha vazia: sobe o que temos
-        await salvarCfgNaPlanilha();
-        return 'planilha criada com a configuração deste computador';
+        marcarCfg(); await salvarCfgNaPlanilha();
+        return { msg: 'planilha criada com a configuração deste computador', mudou: false };
     }
+    const param = k => { const r = listas.find(x => x[0] === 'parametro' && x[1] === k); try { return r ? JSON.parse(r[2]) : null; } catch (e) { return r ? r[2] : null; } };
+    const remotoMs = +param('atualizadoMs') || 0, localMs = +cfg.atualizadoMs || 0;
+    if (localMs > remotoMs) {   // este computador mudou algo que a planilha ainda não tem (ex.: estava sem conexão)
+        await salvarCfgNaPlanilha();
+        return { msg: 'regras deste computador eram mais novas — enviadas para a planilha', mudou: false };
+    }
+    if (remotoMs && remotoMs === localMs && !forcar) return { msg: 'configuração em dia', mudou: false };
+    const restricoesLocais = (cfg.restricoes || []).slice();
     const lista = k => listas.filter(r => r[0] === k).map(r => (r[1] || '').trim()).filter(Boolean);
     cfg.ulyssesAutorizados = { tarde: lista('ulysses_tarde'), manha: lista('ulysses_manha') };
     cfg.nuncaDisponiveis = lista('nunca_disponiveis');
@@ -1344,10 +1362,16 @@ async function carregarCfgDaPlanilha() {
     if (regras.length) cfg.regras = regras.filter(r => r[0]).map(r => ({
         periodo: r[0], dias: r[1], inicio: r[2], fim: r[3], pausaMin: +r[4] || 15, pausaInicio: r[5], equipe: PausasCore.equipeNorm(r[6]) || '36h',
         aConfirmar: /^(true|sim|1|x)$/i.test(r[7] || '') }));
+    // Planilha ainda sem data (versão antiga): não deixa sumir regra que só existia neste computador
+    if (!remotoMs) {
+        const faltam = restricoesLocais.filter(a => !cfg.restricoes.some(b => PausasCore.norm(a.nome) === PausasCore.norm(b.nome) && PausasCore.norm(a.regra) === PausasCore.norm(b.regra)));
+        cfg.restricoes = cfg.restricoes.concat(faltam);
+        marcarCfg(); await salvarCfgNaPlanilha();
+    }
     gravarLS(LS.cfg, cfg);
-    return 'configuração lida da planilha';
+    return { msg: 'configuração lida da planilha', mudou: true };
 }
-const PARAMS = ['ordemSalas', 'urlRelay', 'statusIgnorar', 'tiposSemPausa', 'margemMin', 'maxAtrasoMin', 'deslocamentoMin', 'avisoMin', 'ulyssesEscaladosCobrem', 'principalEhUlysses', 'urlEscalaChefe', 'colunasTravadas', 'colunasFixas'];
+const PARAMS = ['atualizadoMs', 'atualizadoPor', 'ordemSalas', 'urlRelay', 'statusIgnorar', 'tiposSemPausa', 'margemMin', 'maxAtrasoMin', 'deslocamentoMin', 'avisoMin', 'ulyssesEscaladosCobrem', 'principalEhUlysses', 'urlEscalaChefe', 'colunasTravadas', 'colunasFixas'];
 async function salvarCfgNaPlanilha() {
     await garantirAbas();
     const listas = [
@@ -1373,7 +1397,7 @@ async function aprenderEquipes(e) {
         else if (o.equipe !== p.equipeFonte && o.origem !== 'manual') { o.equipe = p.equipeFonte; o.origem = 'escala do chefe'; o.em = carimbo(); mudou++; }
     });
     if (!mudou) return 0;
-    gravarLS(LS.cfg, cfg);
+    marcarCfg(); gravarLS(LS.cfg, cfg);
     if (conectado()) await salvarCfgNaPlanilha().catch(() => {});
     return mudou;
 }
@@ -1420,7 +1444,7 @@ async function registrarPausas(manualmente) {
 async function aoConectar() {
     try {
         setProgress('Lendo planilha compartilhada...');
-        const msg = await carregarCfgDaPlanilha();
+        const { msg } = await carregarCfgDaPlanilha(true);
         desenharCfg();
         if (!escala || !/chefe/.test(escala.fonte || '')) {
             const e = await lerEscalaDaPlanilha(hojeTxt());
@@ -1601,7 +1625,7 @@ function escaladosDoDia() {
 
 async function carregarReunioes() {
     const pDia = lerPainel().then(v => { valoresDia = v; }).catch(e => console.warn('Escala de Áudio (dia):', e.message));
-    try { await carregarReunioesFontes(); } finally { await pDia; if (valoresReunioes) gerar(); receberEstado(); }
+    try { await carregarReunioesFontes(); } finally { await pDia; await sincronizarCfg(); if (valoresReunioes) gerar(); receberEstado(); }
 }
 
 async function carregarReunioesFontes() {
@@ -1983,7 +2007,8 @@ function ordenarPorSala(pausas) {
 }
 function inverterOrdemSalas() {
     cfg.ordemSalas = (cfg.ordemSalas || 'desc') === 'desc' ? 'asc' : 'desc';
-    gravarLS(LS.cfg, cfg);
+    marcarCfg(); gravarLS(LS.cfg, cfg);
+    if (conectado()) salvarCfgNaPlanilha().catch(() => {});
     document.getElementById('pz-ordem-ico').textContent = cfg.ordemSalas === 'desc' ? '↓' : '↑';
     gerar();
 }
@@ -2030,7 +2055,7 @@ async function virarRegra(id) {
     const justificativa = prompt('Justificativa (fica registrada junto com a regra):', just) || just;
     cfg.restricoes = cfg.restricoes || [];
     cfg.restricoes.push({ nome: nome.trim(), regra: regra.trim(), justificativa: justificativa.trim() });
-    gravarLS(LS.cfg, cfg);
+    marcarCfg(); gravarLS(LS.cfg, cfg);
     desenharCfg(); gerar();
     setProgress(`📌 Regra criada: ${nome} = ${regra}`);
     if (conectado()) { try { await salvarCfgNaPlanilha(); setProgress(`📌 Regra criada e salva na planilha: ${nome} = ${regra}`); } catch (e) {} }
@@ -2109,7 +2134,7 @@ function desenharColunas() {
     document.getElementById('cfg-cab').textContent = cab.length ? 'Cabeçalho lido: ' + cab.map((c, i) => `${letra(i)}=${c}`).join(' | ') : 'Atualize as reuniões para ver o cabeçalho da planilha.';
 }
 
-async function salvarCfgDaTela() {
+async function salvarCfgDaTela(auto) {
     cfg.ulyssesAutorizados = { tarde: linhasDe('cfg-uly-tarde'), manha: linhasDe('cfg-uly-manha') };
     cfg.nuncaDisponiveis = linhasDe('cfg-nunca');
     cfg.restricoes = linhasDe('cfg-restricoes').map(lerLinhaRestricao).filter(Boolean);
@@ -2140,13 +2165,16 @@ async function salvarCfgDaTela() {
     cfg.colunasFixas = {};
     if (cfg.colunasTravadas) document.querySelectorAll('#cfg-colunas select').forEach(s => { cfg.colunasFixas[s.dataset.col] = +s.value; });
     if (valoresReunioes) colunas = cfg.colunasTravadas ? Object.assign(detectar(), cfg.colunasFixas) : detectar();
-    gravarLS(LS.cfg, cfg);
-    desenharCfg(); mostrarInfoEscala(); mostrarLinhaChefe(); gerar();
+    marcarCfg(); gravarLS(LS.cfg, cfg);
+    if (!auto) desenharCfg(); else LISTAS_NOMES.forEach(x => verificarNomes(x.id));
+    mostrarInfoEscala(); mostrarLinhaChefe(); gerar();
+    const st = document.getElementById('cfg-status-salvo');
+    const aviso = txt => { setProgress(txt); if (st) st.textContent = txt; };
     if (conectado()) {
-        setProgress('Salvando na planilha...');
-        try { await salvarCfgNaPlanilha(); setProgress('💾 Salvo na planilha compartilhada.'); }
-        catch (err) { setProgress('Salvo só neste computador — erro na planilha: ' + err.message); }
-    } else setProgress('💾 Salvo só neste computador (conecte com o Google para compartilhar).');
+        aviso('Salvando na planilha...');
+        try { await salvarCfgNaPlanilha(); aviso(`✔ Salvo automaticamente na planilha às ${agora().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`); }
+        catch (err) { aviso('⚠ Guardado neste computador; vai para a planilha assim que a conexão voltar (' + err.message + ').'); }
+    } else aviso('⚠ Guardado neste computador. Vai para a planilha sozinho quando você conectar com o Google (☁ conectar no topo).');
 }
 
 function lerLinhaRestricao(l) {
@@ -2162,7 +2190,7 @@ function preencherEquipes() {
     const novos = ps.filter(p => !atuais.some(l => PausasCore.pontuarNome(l.split('=')[0], p.nome) > 0))
         .map(p => `${p.nome} = ${p.equipe === 'TQQ' ? '18h' : '36h'}`);
     document.getElementById('cfg-equipe').value = [...atuais, ...novos].join('\n');
-    setProgress(`${novos.length} nome(s) acrescentados — confira e clique em 💾 Salvar.`);
+    setProgress(`${novos.length} nome(s) acrescentados e salvos.`); salvarCfgDaTela(true);
 }
 
 function addRegra() { cfg.regras.push({ periodo: 'manha', dias: 'terqui', inicio: '07:00', fim: '13:00', pausaMin: 15, pausaInicio: '10:00', equipe: '36h', aConfirmar: true }); desenharCfg(); }
@@ -2173,13 +2201,13 @@ function exportarCfg() {
 }
 document.getElementById('cfg-import').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { cfg = Object.assign(JSON.parse(JSON.stringify(CFG_PADRAO)), JSON.parse(await f.text())); gravarLS(LS.cfg, cfg); desenharCfg(); gerar(); setProgress('✅ Importado. Clique em 💾 Salvar para mandar para a planilha.'); }
+    try { cfg = Object.assign(JSON.parse(JSON.stringify(CFG_PADRAO)), JSON.parse(await f.text())); marcarCfg(); gravarLS(LS.cfg, cfg); desenharCfg(); gerar(); setProgress('✅ Importado.'); if (conectado()) salvarCfgNaPlanilha().catch(() => {}); }
     catch (err) { alert('Arquivo inválido: ' + err.message); }
     e.target.value = '';
 });
 function restaurarPadrao() {
     if (!confirm('Voltar todas as configurações ao padrão?')) return;
-    cfg = JSON.parse(JSON.stringify(CFG_PADRAO)); gravarLS(LS.cfg, cfg); desenharCfg(); gerar();
+    cfg = JSON.parse(JSON.stringify(CFG_PADRAO)); marcarCfg(); gravarLS(LS.cfg, cfg); desenharCfg(); gerar(); if (conectado()) salvarCfgNaPlanilha().catch(() => {});
 }
 
 // ══════════════════════════════════════════════════════
@@ -2250,12 +2278,14 @@ function adicionarNome(id, nome) {
     const item = LISTAS_NOMES.find(x => x.id === id), ta = document.getElementById(id);
     const ja = ta.value.split('\n').some(l => PausasCore.norm(nomeDaLinha(l, item.modo)) === PausasCore.norm(nome));
     if (ja && item.modo === 'nome') { verificarNomes(id); return; }
-    const linha = item.modo === 'nome' ? nome : item.modo === 'equipe' ? `${nome} = 36h` : `${nome} = só plenários 1-16 | motivo`;
+    const linha = item.modo === 'nome' ? nome : `${nome} = `;
     ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + linha;
     verificarNomes(id);
-    if (item.modo === 'nome') salvarCfgDaTela();   // listas simples: já salva
+    if (item.modo === 'nome') salvarCfgDaTela(true);   // listas simples: já salva
     else {   // regra/equipe: seleciona o trecho a completar
-        ta.focus(); const ini = ta.value.length - linha.length + nome.length + 3; ta.setSelectionRange(ini, ta.value.length);
+        ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+        const st = document.getElementById('cfg-status-salvo');
+        if (st) st.textContent = item.modo === 'equipe' ? `Complete: ${nome} = 36h ou 18h` : `Complete a regra de ${nome} (ex.: só plenários 1-16 | motivo)`;
     }
 }
 function montarAutoCompletar() {
@@ -2279,6 +2309,16 @@ function montarAutoCompletar() {
     });
     LISTAS_NOMES.forEach(x => verificarNomes(x.id));
 }
+// Salvamento automático: qualquer mudança na configuração é salva ~1 s depois que você para de digitar
+let timerCfg = null;
+['input', 'change'].forEach(ev => document.querySelector('details.pz-cfg').addEventListener(ev, e => {
+    const el = e.target;
+    if (!el || el.type === 'file' || /-add$/.test(el.id || '')) return;
+    clearTimeout(timerCfg);
+    const st = document.getElementById('cfg-status-salvo'); if (st) st.textContent = '✎ alterado — salvando...';
+    timerCfg = setTimeout(() => salvarCfgDaTela(true), ev === 'change' ? 300 : 1200);
+}));
+window.addEventListener('beforeunload', () => { if (timerCfg) { clearTimeout(timerCfg); salvarCfgDaTela(true); } });
 const _desenharCfgOrig = desenharCfg;
 desenharCfg = function () { _desenharCfgOrig.apply(this, arguments); try { montarAutoCompletar(); } catch (e) { console.warn(e); } };
 try { montarAutoCompletar(); } catch (e) { console.warn(e); }
