@@ -62,11 +62,10 @@
         .pz-aviso.info   { background: rgba(59,130,246,.08); border:1px solid rgba(59,130,246,.25); }
         .pz-semcob { color:#f87171; font-weight:700; }
         .pz-rota { font-size:12.5px; margin:3px 0; }
-        .pz-sec { margin:4px 0 6px; font-size:14px; padding-left:8px; border-left:4px solid; }
-        .pz-sec.pend { border-color:#f59e0b; }
-        .pz-sec.conf { border-color:#4ade80; }
-        .pz-sec.disp { border-color:#94a3b8; }
         details.pz-cfg summary { cursor:pointer; font-weight:700; padding:6px 0; }
+.pz-add { width:100%; box-sizing:border-box; margin-top:4px; padding:5px 7px; font-size:12px; background:rgba(127,127,127,.08); color:inherit; border:1px dashed rgba(127,127,127,.5); border-radius:4px; }
+        .pz-nomeaviso { font-size:11px; color:#e0a030; margin-top:3px; }
+        .pz-nomeaviso button { font-size:11px; padding:1px 6px; margin:2px 4px 0 0; cursor:pointer; }
         .pz-cfg textarea { width:100%; min-height:140px; font: 12px/1.45 ui-monospace, monospace; box-sizing:border-box;
                            background: rgba(127,127,127,.08); color:inherit; border:1px solid rgba(127,127,127,.35); border-radius:4px; padding:8px; }
         .pz-cfg input[type=text], .pz-cfg input[type=number], .pz-cfg select { margin:0; padding:4px 6px; font-size:12px; }
@@ -232,32 +231,11 @@
             <!-- ═══ RESULTADO ═══ -->
             <div id="pz-avisos"></div>
 
-            <h3 class="pz-sec pend">⏳ A resolver <span class="pz-muted" id="pz-cnt-pend"></span></h3>
             <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
                 <div class="table-wrapper">
-                    <table class="pz-table pz-plano" id="pz-plano">
-                        <thead><tr><th>Horário</th><th style="cursor:pointer" onclick="inverterOrdemSalas()" title="Clique para inverter a ordem dos plenários">Sala <span class="pz-ordem-ico">↓</span></th><th>Operador em pausa</th><th>Cobertura</th><th class="pz-noprint"></th></tr></thead>
+                    <table class="pz-table" id="pz-plano">
+                        <thead><tr><th>Horário</th><th style="cursor:pointer" onclick="inverterOrdemSalas()" title="Clique para inverter a ordem dos plenários">Sala <span id="pz-ordem-ico">↓</span></th><th>Operador em pausa</th><th>Cobertura</th><th class="pz-noprint"></th></tr></thead>
                         <tbody><tr><td colspan="5" class="pz-muted" style="padding:18px">Carregue a escala e atualize as reuniões.</td></tr></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <h3 class="pz-sec conf">✔ Cobertura confirmada / lançada na planilha <span class="pz-muted" id="pz-cnt-conf"></span></h3>
-            <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
-                <div class="table-wrapper">
-                    <table class="pz-table pz-plano" id="pz-plano-conf">
-                        <thead><tr><th>Horário</th><th style="cursor:pointer" onclick="inverterOrdemSalas()" title="Clique para inverter a ordem dos plenários">Sala <span class="pz-ordem-ico">↓</span></th><th>Operador em pausa</th><th>Cobertura</th><th class="pz-noprint"></th></tr></thead>
-                        <tbody></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <h3 class="pz-sec disp">🚫 Dispensadas <span class="pz-muted" id="pz-cnt-disp"></span></h3>
-            <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
-                <div class="table-wrapper">
-                    <table class="pz-table pz-plano" id="pz-plano-disp">
-                        <thead><tr><th>Horário</th><th style="cursor:pointer" onclick="inverterOrdemSalas()" title="Clique para inverter a ordem dos plenários">Sala <span class="pz-ordem-ico">↓</span></th><th>Operador em pausa</th><th>Cobertura</th><th class="pz-noprint"></th></tr></thead>
-                        <tbody></tbody>
                     </table>
                 </div>
             </div>
@@ -722,12 +700,19 @@ const PausasCore = (() => {
         const cels = (linha || []).map(c => (c == null ? '' : String(c)).trim());
         let cob = null, propria = null;
         cels.forEach(c => {
-            const m = /^intervalo\s*(?:[aà]s\s*)?(\d{1,2}[:h]\d{2})?\s*(?:\(\s*\d+\s*(?:min)?\s*\))?\s*\.?$/i.exec(c);
-            if (m && !cob) cob = { hora: m[1] ? hm(m[1]) : null };
+            // "INTERVALO 17:00", "INTERVALO 17:00 / 17:15", "Intervalo 11:00 (30) e 11:30 (30)"
+            const m = /^intervalos?\b(.*)$/i.exec(c);
+            if (m && !cob) {
+                const resto = m[1], horas = [];
+                resto.replace(/(\d{1,2})[:h](\d{2})/g, (_, h, mi) => { horas.push(hm(`${h}:${mi}`)); return ''; });
+                const sobra = resto.replace(/\d{1,2}[:h]\d{2}/g, '').replace(/\(\s*\d+\s*(?:min|m|')?\s*\)/gi, '')
+                    .replace(/\b(e|as|às|a|min)\b/gi, '').replace(/[\s\/,;.\-–+&|]/g, '');
+                if (!sobra) cob = { horas };
+            }
             const t = /(tirar|tira|fazer|faz)\s+(o\s+)?intervalo\s*(?:[aà]s\s*)?(\d{1,2}[:h]\d{2})?/i.exec(c);
             if (t && !propria) propria = { hora: t[3] ? hm(t[3]) : null };
         });
-        return { intervalo: !!cob, intervaloHora: cob ? cob.hora : null, pausaPropria: !!propria, pausaPropriaHora: propria ? propria.hora : null };
+        return { intervalo: !!cob, intervaloHora: cob && cob.horas.length ? cob.horas[0] : null, intervaloHoras: cob ? cob.horas : [], pausaPropria: !!propria, pausaPropriaHora: propria ? propria.hora : null };
     }
 
     function lerReunioes(values, col, pessoas) {
@@ -910,7 +895,11 @@ const PausasCore = (() => {
             if (!r.intervalo) (r.outrosNomes || []).forEach(n => marcar(n, r.hora));
             const p = r.operador ? acharPessoa(r.operador, pessoas) : null;
             if (!p) { if (r.operador) naoEncontrados.add(r.operador); return; }
-            if (r.intervalo) { if (r.local) preCob.push({ r, p }); return; }
+            if (r.intervalo) {   // "INTERVALO 17:00 / 17:15" = a mesma pessoa cobre duas pausas seguidas na sala
+                if (r.local) (r.intervaloHoras && r.intervaloHoras.length > 1 ? r.intervaloHoras : [r.intervaloHora])
+                    .forEach(h => preCob.push({ r: Object.assign({}, r, { intervaloHora: h }), p }));
+                return;
+            }
             marcar(p.nome, r.hora);
             if (!r.local) return;
             if (semPausa.some(t => norm(r.textoLinha || '').includes(t))) {   // ex.: Desligar Equipamento
@@ -1064,6 +1053,26 @@ const PausasCore = (() => {
                     const c = acharCand(p), ini = r.intervaloHora != null ? r.intervaloHora : 0;
                     c.rota.push({ ini, fim: ini + 30, local: r.local });
                     c.livreEm = Math.max(c.livreEm, ini + 30);
+                });
+                return;
+            }
+            // Com horário lançado ("INTERVALO 17:00 / 17:15"): cada horário cobre UM operador, o que
+            // tem a pausa mais perto daquele horário; quem sobrar segue para a escolha normal.
+            if (lista.every(q => q.r.intervaloHora != null)) {
+                const resta = daSala.slice();
+                const ord = lista.slice().sort((a, b) => a.r.intervaloHora - b.r.intervaloHora);
+                ord.forEach(({ r, p }, i) => {
+                    if (!resta.length) return;
+                    const h = r.intervaloHora;
+                    // a pausa tem que caber antes do próximo horário lançado pela mesma pessoa
+                    const seg = ord.slice(i + 1).find(q => q.p.nome === p.nome);
+                    const cabe = x => !seg || h + x.dur <= seg.r.intervaloHora ? 0 : 1;
+                    const mesmaEq = x => x.equipe === p.equipe ? 0 : 1;
+                    resta.sort((a, b) => cabe(a) - cabe(b) || Math.abs(a.pref - h) - Math.abs(b.pref - h) || mesmaEq(a) - mesmaEq(b) || a.pref - b.pref);
+                    const x = resta.shift(), c = acharCand(p);
+                    usar(c, x, h);
+                    feitas.add(x.id);
+                    pausas.push({ ...x, ini: h, fim: h + x.dur, cobertura: c.nome, manual: false, planilha: true, porque: `INTERVALO ${fmt(h)} lançado na planilha` });
                 });
                 return;
             }
@@ -1723,8 +1732,6 @@ function gerar() {
     const tbody = document.querySelector('#pz-plano tbody');
     if (!escala || !valoresReunioes) {
         tbody.innerHTML = `<tr><td colspan="5" class="pz-muted" style="padding:18px">${!escala ? `⚠ Sem escala de hoje (${hojeTxt()}): cole a escala do chefe ou carregue o PDF de hoje.${valoresReunioes ? ` As reuniões já foram lidas (${valoresReunioes.length - 1} linhas).` : ''}` : 'Clique em 🔄 Atualizar reuniões.'}</td></tr>`;
-        ['#pz-plano-conf', '#pz-plano-disp'].forEach(s => { document.querySelector(s + ' tbody').innerHTML = ''; });
-        ['pz-cnt-pend', 'pz-cnt-conf', 'pz-cnt-disp'].forEach(i => { document.getElementById(i).textContent = ''; });
         atualizarRelogio(); return;
     }
     const pessoas = PausasCore.aplicarRegras(escala.pessoas, escala.diaSemana, cfg);
@@ -1773,8 +1780,11 @@ function gerar() {
     ultimo = { res, pessoas };
     salvarManual();
 
-    // Tabelas: a resolver / confirmadas ou lançadas na planilha / dispensadas
-    const linhaHtml = p => {
+    // Tabela
+    if (!res.pausas.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="pz-muted" style="padding:18px">Ninguém do turno da ${periodo === 'manha' ? 'manhã' : 'tarde'} em reunião precisando de pausa agora.</td></tr>`;
+    } else {
+        tbody.innerHTML = res.pausas.map(p => {
             const tagEq = `<span class="pz-tag ${p.equipe === 'TQQ' ? 'tqq' : 't36'}">${p.equipe === 'TQQ' ? '18h' : '36h'} · ${p.dur}′</span>` + (p.aConfirmar ? '<span class="pz-tag conf">a confirmar</span>' : '');
             const tagBl = p.bloco === 'ulysses' ? '<span class="pz-tag uly">Ulysses</span>' : p.bloco === 'par' ? '<span class="pz-tag par">par</span>' : p.bloco === 'impar' ? '<span class="pz-tag impar">ímpar</span>' : '';
             const opts = res.opcoes.filter(o => o.nome !== p.operador && (!p.ulysses || o.podeUlysses) && (PausasCore.podeCobrir(o.nome, p.local, cfg).ok || o.nome === p.cobertura))
@@ -1787,34 +1797,20 @@ function gerar() {
                 : p.confirmada
                 ? `<span title="Cobertura confirmada">✔ <b>${esc(p.cobertura)}</b> <span class="pz-tag t36" style="background:rgba(0,176,79,.25);color:#4ade80">confirmada</span></span>`
                 : `<select data-id="${esc(p.id)}" onchange="travar(this.dataset.id, this.value)"><option value="">${p.cobertura ? '— automático —' : '— sem cobertura —'}</option>${opts}</select>`;
-            const estiloLinha = '';
+            const estiloLinha = p.dispensada ? ' style="opacity:.55"' : p.confirmada ? ' style="background:rgba(0,0,0,.28);opacity:.72"' : '';
             return `<tr data-ini="${p.ini}" data-fim="${p.fim}" data-cob="${p.cobertura || p.dispensada ? 1 : 0}"${p.planilha ? ' data-lancado="1"' : ''}${p.dispensada ? ' data-dispensada="1"' : ''}${p.confirmada ? ' data-confirmada="1"' : ''}${estiloLinha}>
                 <td class="pz-hora">${fmt(p.ini)}–${fmt(p.fim)}<span class="pz-est"></span></td>
                 <td>${esc(p.local)} ${tagBl}<div class="pz-muted">${esc(p.evento).slice(0, 70)}</div></td>
                 <td>${esc(p.operador)} ${tagEq}</td>
                 <td>${p.cobertura || p.dispensada ? '' : '<span class="pz-semcob">SEM COBERTURA</span><br>'}${sel}${p.manual ? ' <span class="pz-muted">✋</span>' : ''}${p.avisoIntervalo ? `<div style="color:#fbbf24;font-size:11.5px;margin-top:3px">⚠ ${esc(p.avisoIntervalo)}</div>` : ''}${celulaPorque(p)}</td>
                 <td class="pz-noprint" style="white-space:nowrap">${p.planilha || p.dispensada ? '' : p.confirmada
-                    ? `<button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="confirmarCob(this.dataset.id,'')" title="Volta para A resolver, mantendo a pessoa escolhida">✏ editar</button><button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="voltarAuto(this.dataset.id)" title="Desfaz a confirmação e deixa o sistema escalar de novo">↺ voltar a escalar</button>`
+                    ? `<button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="confirmarCob(this.dataset.id,'')" title="Destravar para mudar a cobertura">✏ editar</button>`
                     : p.cobertura ? `<button style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" data-c="${esc(p.cobertura)}" onclick="confirmarCob(this.dataset.id,this.dataset.c)" title="Confirmar esta cobertura">✔ confirmar</button>` : ''}${p.manual && !p.confirmada ? `<button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="travar(this.dataset.id,'')">↺ auto</button>` : ''}${p.planilha ? '' : p.dispensada
                     ? `<button style="margin:0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="dispensar(this.dataset.id,false)" title="Voltar a precisar de cobertura">↩ voltar a cobrir</button>`
                     : p.confirmada ? '' : `<button class="cancelButton" style="margin:0;padding:3px 8px;font-size:11px;color:#f87171" data-id="${esc(p.id)}" onclick="dispensar(this.dataset.id,true)" title="Esta pausa não precisa de cobertura (ex.: os operadores se revezam)">✕ dispensar</button>`}</td>
             </tr>`;
-    };
-    const grupos = {
-        pend: res.pausas.filter(p => !p.dispensada && !p.planilha && !p.confirmada),
-        conf: res.pausas.filter(p => !p.dispensada && (p.planilha || p.confirmada)),
-        disp: res.pausas.filter(p => p.dispensada),
-    };
-    const vazio = t => `<tr><td colspan="5" class="pz-muted" style="padding:14px">${t}</td></tr>`;
-    const semCobN = grupos.pend.filter(p => !p.cobertura).length;
-    tbody.innerHTML = !res.pausas.length
-        ? vazio(`Ninguém do turno da ${periodo === 'manha' ? 'manhã' : 'tarde'} em reunião precisando de pausa agora.`)
-        : grupos.pend.length ? grupos.pend.map(linhaHtml).join('') : vazio('✔ Nada a resolver: todas confirmadas, lançadas na planilha ou dispensadas.');
-    document.querySelector('#pz-plano-conf tbody').innerHTML = grupos.conf.length ? grupos.conf.map(linhaHtml).join('') : vazio('Nenhuma cobertura confirmada ainda.');
-    document.querySelector('#pz-plano-disp tbody').innerHTML = grupos.disp.length ? grupos.disp.map(linhaHtml).join('') : vazio('Nenhuma pausa dispensada.');
-    document.getElementById('pz-cnt-pend').textContent = `(${grupos.pend.length}${semCobN ? ` · ${semCobN} sem cobertura` : ''})`;
-    document.getElementById('pz-cnt-conf').textContent = `(${grupos.conf.length}${grupos.conf.some(p => p.planilha) ? ` · ${grupos.conf.filter(p => p.planilha).length} da planilha` : ''})`;
-    document.getElementById('pz-cnt-disp').textContent = `(${grupos.disp.length})`;
+        }).join('');
+    }
 
     // Roteiros
     const usados = res.candidatos.filter(c => c.rota.length);
@@ -1874,7 +1870,7 @@ function atualizarRelogio() {
     if (!periodoManual && perAgora !== periodo) { definirPeriodo(perAgora, false); return; }
 
     const al = document.getElementById('pz-alarme');
-    const linhas = [...document.querySelectorAll('.pz-plano tbody tr[data-ini]')];
+    const linhas = [...document.querySelectorAll('#pz-plano tbody tr[data-ini]')];
     const ehHoje = escala && escala.data === hojeTxt();
     let titulo = 'COAUD — Pausas e Coberturas';
     if (!ehHoje || !linhas.length || !ultimo) { al.className = ''; al.innerHTML = ''; document.title = titulo; return; }
@@ -1988,7 +1984,7 @@ function ordenarPorSala(pausas) {
 function inverterOrdemSalas() {
     cfg.ordemSalas = (cfg.ordemSalas || 'desc') === 'desc' ? 'asc' : 'desc';
     gravarLS(LS.cfg, cfg);
-    document.querySelectorAll('.pz-ordem-ico').forEach(el => { el.textContent = cfg.ordemSalas === 'desc' ? '↓' : '↑'; });
+    document.getElementById('pz-ordem-ico').textContent = cfg.ordemSalas === 'desc' ? '↓' : '↑';
     gerar();
 }
 function confirmarCob(id, nome) {
@@ -1996,11 +1992,6 @@ function confirmarCob(id, nome) {
     if (nome) { manual.confirmadas[id] = nome; manual.travas[id] = nome; }
     else delete manual.confirmadas[id];            // editar: destrava, mantendo a pessoa escolhida
     salvarManual(true); gerar();
-}
-// Confirmada → volta ao automático (desfaz confirmação e escolha manual)
-function voltarAuto(id) {
-    if (manual.confirmadas) delete manual.confirmadas[id];
-    travar(id, '');
 }
 function dispensar(id, sim) {
     manual.dispensadas = manual.dispensadas || {};
@@ -2205,9 +2196,93 @@ if (escala && manual.chave !== escala.titulo) manual = { chave: escala.titulo, t
 mostrarInfoEscala();
 marcarUlyModo();
 mostrarLinhaChefe();
-document.querySelectorAll('.pz-ordem-ico').forEach(el => { el.textContent = (cfg.ordemSalas || 'desc') === 'desc' ? '↓' : '↑'; });
+document.getElementById('pz-ordem-ico').textContent = (cfg.ordemSalas || 'desc') === 'desc' ? '↓' : '↑';
 mostrarColadoReun();
 definirPeriodo(periodo, false);
+// ══════════════════════════════════════════════════════
+//  AUTOCOMPLETAR NOMES nas listas da configuração
+// ══════════════════════════════════════════════════════
+function nomesConhecidos() {
+    const s = new Set();
+    const add = n => { n = String(n || '').trim(); if (n.length >= 5 && /^[A-Za-zÀ-ÿ'. ]+$/.test(n)) s.add(n); };
+    Object.values(escalas || {}).forEach(e => (e && e.pessoas || []).forEach(p => add(p.nome)));
+    (cfg.equipeManual || []).forEach(x => add(x.nome));
+    try {
+        if (valoresReunioes && colunas) valoresReunioes.slice(1).forEach(r => add(r[colunas.operador]));
+    } catch (e) {}
+    // nomes já nas listas só entram se forem nomes completos (3+ palavras)
+    [...(cfg.ulyssesAutorizados.tarde || []), ...(cfg.ulyssesAutorizados.manha || []), ...(cfg.nuncaDisponiveis || []),
+     ...(cfg.restricoes || []).map(r => r.nome)].forEach(n => { if (String(n).trim().split(/\s+/).length >= 3) add(n); });
+    return [...s].sort((a, b) => a.localeCompare(b, 'pt'));
+}
+const LISTAS_NOMES = [
+    { id: 'cfg-uly-tarde', modo: 'nome' }, { id: 'cfg-uly-manha', modo: 'nome' }, { id: 'cfg-nunca', modo: 'nome' },
+    { id: 'cfg-restricoes', modo: 'regra' }, { id: 'cfg-equipe', modo: 'equipe' },
+];
+function atualizarDatalist() {
+    let dl = document.getElementById('pz-nomes');
+    if (!dl) { dl = document.createElement('datalist'); dl.id = 'pz-nomes'; document.body.appendChild(dl); }
+    dl.innerHTML = nomesConhecidos().map(n => `<option value="${n.replace(/"/g, '&quot;')}">`).join('');
+}
+function nomeDaLinha(linha, modo) { return modo === 'nome' ? linha.trim() : linha.split('=')[0].trim(); }
+function verificarNomes(id) {
+    const item = LISTAS_NOMES.find(x => x.id === id), ta = document.getElementById(id), aviso = document.getElementById(id + '-aviso');
+    if (!item || !ta || !aviso) return;
+    const conhecidos = nomesConhecidos(), pessoas = conhecidos.map(nome => ({ nome }));
+    if (!conhecidos.length) { aviso.innerHTML = ''; return; }
+    const ruins = [];
+    ta.value.split('\n').forEach((l, i) => {
+        const n = nomeDaLinha(l, item.modo); if (!n) return;
+        if (conhecidos.some(c => PausasCore.norm(c) === PausasCore.norm(n))) return;
+        const p = PausasCore.acharPessoa(n, pessoas);
+        ruins.push({ i, n, sug: p && PausasCore.pontuarNome(n, p.nome) >= 1 ? p.nome : null });
+    });
+    aviso.innerHTML = ruins.map(r => r.sug
+        ? `⚠ "${esc(r.n)}" → <button class="cancelButton" onclick="corrigirNome('${id}',${r.i},'${r.sug.replace(/'/g, "\\'")}')">trocar por ${esc(r.sug)}</button>`
+        : `⚠ "${esc(r.n)}" não aparece em nenhuma escala — confira o nome`).join('<br>');
+}
+function corrigirNome(id, i, nome) {
+    const item = LISTAS_NOMES.find(x => x.id === id), ta = document.getElementById(id), ls = ta.value.split('\n');
+    ls[i] = item.modo === 'nome' ? nome : nome + ' =' + ls[i].split('=').slice(1).join('=');
+    ta.value = ls.join('\n'); verificarNomes(id);
+}
+function adicionarNome(id, nome) {
+    const item = LISTAS_NOMES.find(x => x.id === id), ta = document.getElementById(id);
+    const ja = ta.value.split('\n').some(l => PausasCore.norm(nomeDaLinha(l, item.modo)) === PausasCore.norm(nome));
+    if (ja && item.modo === 'nome') { verificarNomes(id); return; }
+    const linha = item.modo === 'nome' ? nome : item.modo === 'equipe' ? `${nome} = 36h` : `${nome} = só plenários 1-16 | motivo`;
+    ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + linha;
+    verificarNomes(id);
+    if (item.modo === 'nome') salvarCfgDaTela();   // listas simples: já salva
+    else {   // regra/equipe: seleciona o trecho a completar
+        ta.focus(); const ini = ta.value.length - linha.length + nome.length + 3; ta.setSelectionRange(ini, ta.value.length);
+    }
+}
+function montarAutoCompletar() {
+    atualizarDatalist();
+    LISTAS_NOMES.forEach(({ id, modo }) => {
+        const ta = document.getElementById(id); if (!ta || document.getElementById(id + '-add')) return;
+        const inp = document.createElement('input');
+        inp.id = id + '-add'; inp.className = 'pz-add'; inp.setAttribute('list', 'pz-nomes'); inp.autocomplete = 'off';
+        inp.placeholder = modo === 'nome' ? '＋ adicionar operador (digite e escolha da lista)' : '＋ escolher operador (digite e escolha da lista)';
+        const aviso = document.createElement('div'); aviso.id = id + '-aviso'; aviso.className = 'pz-nomeaviso';
+        ta.after(inp, aviso);
+        const tentar = forcar => {
+            const v = inp.value.trim(); if (!v) return;
+            const certo = nomesConhecidos().find(n => PausasCore.norm(n) === PausasCore.norm(v));
+            if (certo || forcar) { adicionarNome(id, certo || v); inp.value = ''; }
+        };
+        inp.addEventListener('focus', atualizarDatalist);
+        inp.addEventListener('input', () => tentar(false));                 // escolheu da lista
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); tentar(true); } });
+        ta.addEventListener('blur', () => verificarNomes(id));
+    });
+    LISTAS_NOMES.forEach(x => verificarNomes(x.id));
+}
+const _desenharCfgOrig = desenharCfg;
+desenharCfg = function () { _desenharCfgOrig.apply(this, arguments); try { montarAutoCompletar(); } catch (e) { console.warn(e); } };
+try { montarAutoCompletar(); } catch (e) { console.warn(e); }
+
 iniciarGoogle();
 if (conectado()) aoConectar();
 buscarEscalaChefe(false);
