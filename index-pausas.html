@@ -1753,7 +1753,11 @@ function estadoPausa(p) {
 const ROTULO_EST = { feita: '✔ feita', agora: '⏳ agora', preparar: '⏰ preparar', futura: '🕐 em breve' };
 
 function gerar() {
-    const tbody = document.querySelector('#pz-plano tbody');
+    const tabelaP = document.getElementById('pz-plano');
+    [...tabelaP.querySelectorAll('tbody')].forEach(x => x.remove());
+    tabelaP.insertAdjacentHTML('beforeend', '<tbody></tbody>');
+    tabelaP.querySelector('thead').style.display = '';
+    const tbody = tabelaP.querySelector('tbody');
     if (!escala || !valoresReunioes) {
         tbody.innerHTML = `<tr><td colspan="5" class="pz-muted" style="padding:18px">${!escala ? `⚠ Sem escala de hoje (${hojeTxt()}): cole a escala do chefe ou carregue o PDF de hoje.${valoresReunioes ? ` As reuniões já foram lidas (${valoresReunioes.length - 1} linhas).` : ''}` : 'Clique em 🔄 Atualizar reuniões.'}</td></tr>`;
         atualizarRelogio(); return;
@@ -1808,7 +1812,7 @@ function gerar() {
     if (!res.pausas.length) {
         tbody.innerHTML = `<tr><td colspan="5" class="pz-muted" style="padding:18px">Ninguém do turno da ${periodo === 'manha' ? 'manhã' : 'tarde'} em reunião precisando de pausa agora.</td></tr>`;
     } else {
-        tbody.innerHTML = res.pausas.map(p => {
+        const linhaHtml = p => {
             const tagEq = `<span class="pz-tag ${p.equipe === 'TQQ' ? 'tqq' : 't36'}">${p.equipe === 'TQQ' ? '18h' : '36h'} · ${p.dur}′</span>` + (p.aConfirmar ? '<span class="pz-tag conf">a confirmar</span>' : '');
             const tagBl = p.bloco === 'ulysses' ? '<span class="pz-tag uly">Ulysses</span>' : p.bloco === 'par' ? '<span class="pz-tag par">par</span>' : p.bloco === 'impar' ? '<span class="pz-tag impar">ímpar</span>' : '';
             const opts = res.opcoes.filter(o => o.nome !== p.operador && (!p.ulysses || o.podeUlysses) && (PausasCore.podeCobrir(o.nome, p.local, cfg).ok || o.nome === p.cobertura))
@@ -1833,7 +1837,24 @@ function gerar() {
                     ? `<button style="margin:0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="dispensar(this.dataset.id,false)" title="Voltar a precisar de cobertura">↩ voltar a cobrir</button>`
                     : p.confirmada ? '' : `<button class="cancelButton" style="margin:0;padding:3px 8px;font-size:11px;color:#f87171" data-id="${esc(p.id)}" onclick="dispensar(this.dataset.id,true)" title="Esta pausa não precisa de cobertura (ex.: os operadores se revezam)">✕ dispensar</button>`}</td>
             </tr>`;
-        }).join('');
+        };
+        // Separado em grupos: a resolver / confirmadas e lançadas / dispensadas
+        const grupos = [
+            { tit: '⏳ A resolver', cor: '#f59e0b', f: p => !p.dispensada && !p.planilha && !p.confirmada },
+            { tit: '✔ Cobertura confirmada / lançada na planilha', cor: '#22c55e', f: p => !p.dispensada && (p.planilha || p.confirmada),
+              extra: l => { const n = l.filter(p => p.planilha).length; return n ? ` · ${n} da planilha` : ''; } },
+            { tit: '🚫 Cobertura dispensada', cor: '#94a3b8', f: p => p.dispensada },
+        ];
+        const cab = document.querySelector('#pz-plano thead tr').innerHTML;
+        document.querySelector('#pz-plano thead').style.display = 'none';
+        const tabela = document.getElementById('pz-plano');
+        [...tabela.querySelectorAll('tbody')].forEach(x => x.remove());
+        tabela.insertAdjacentHTML('beforeend', grupos.map(g => {
+            const l = res.pausas.filter(g.f);
+            if (!l.length) return '';
+            return `<tbody class="pz-grupo"><tr class="pz-grupo-tit"><td colspan="5" style="border-left:4px solid ${g.cor};padding:12px 12px 6px;font-weight:700;font-size:14px;background:transparent">${g.tit} <span class="pz-muted" style="font-weight:400">(${l.length}${g.extra ? g.extra(l) : ''})</span></td></tr>
+                <tr class="pz-grupo-cab">${cab}</tr>${l.map(linhaHtml).join('')}</tbody>`;
+        }).join(''));
     }
 
     // Roteiros
