@@ -62,8 +62,12 @@
         .pz-aviso.info   { background: rgba(59,130,246,.08); border:1px solid rgba(59,130,246,.25); }
         .pz-semcob { color:#f87171; font-weight:700; }
         .pz-rota { font-size:12.5px; margin:3px 0; }
+        .pz-sec { margin:4px 0 6px; font-size:14px; padding-left:8px; border-left:4px solid; }
+        .pz-sec.pend { border-color:#f59e0b; }
+        .pz-sec.conf { border-color:#4ade80; }
+        .pz-sec.disp { border-color:#94a3b8; }
         details.pz-cfg summary { cursor:pointer; font-weight:700; padding:6px 0; }
-.pz-add { width:100%; box-sizing:border-box; margin-top:4px; padding:5px 7px; font-size:12px; background:rgba(127,127,127,.08); color:inherit; border:1px dashed rgba(127,127,127,.5); border-radius:4px; }
+        .pz-add { width:100%; box-sizing:border-box; margin-top:4px; padding:5px 7px; font-size:12px; background:rgba(127,127,127,.08); color:inherit; border:1px dashed rgba(127,127,127,.5); border-radius:4px; }
         .pz-nomeaviso { font-size:11px; color:#e0a030; margin-top:3px; }
         .pz-nomeaviso button { font-size:11px; padding:1px 6px; margin:2px 4px 0 0; cursor:pointer; }
         .pz-cfg textarea { width:100%; min-height:140px; font: 12px/1.45 ui-monospace, monospace; box-sizing:border-box;
@@ -231,11 +235,32 @@
             <!-- ═══ RESULTADO ═══ -->
             <div id="pz-avisos"></div>
 
+            <h3 class="pz-sec pend">⏳ A resolver <span class="pz-muted" id="pz-cnt-pend"></span></h3>
             <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
                 <div class="table-wrapper">
-                    <table class="pz-table" id="pz-plano">
-                        <thead><tr><th>Horário</th><th style="cursor:pointer" onclick="inverterOrdemSalas()" title="Clique para inverter a ordem dos plenários">Sala <span id="pz-ordem-ico">↓</span></th><th>Operador em pausa</th><th>Cobertura</th><th class="pz-noprint"></th></tr></thead>
+                    <table class="pz-table pz-plano" id="pz-plano">
+                        <thead><tr><th>Horário</th><th style="cursor:pointer" onclick="inverterOrdemSalas()" title="Clique para inverter a ordem dos plenários">Sala <span class="pz-ordem-ico">↓</span></th><th>Operador em pausa</th><th>Cobertura</th><th class="pz-noprint"></th></tr></thead>
                         <tbody><tr><td colspan="5" class="pz-muted" style="padding:18px">Carregue a escala e atualize as reuniões.</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <h3 class="pz-sec conf">✔ Cobertura confirmada / lançada na planilha <span class="pz-muted" id="pz-cnt-conf"></span></h3>
+            <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
+                <div class="table-wrapper">
+                    <table class="pz-table pz-plano" id="pz-plano-conf">
+                        <thead><tr><th>Horário</th><th style="cursor:pointer" onclick="inverterOrdemSalas()" title="Clique para inverter a ordem dos plenários">Sala <span class="pz-ordem-ico">↓</span></th><th>Operador em pausa</th><th>Cobertura</th><th class="pz-noprint"></th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <h3 class="pz-sec disp">🚫 Dispensadas <span class="pz-muted" id="pz-cnt-disp"></span></h3>
+            <div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
+                <div class="table-wrapper">
+                    <table class="pz-table pz-plano" id="pz-plano-disp">
+                        <thead><tr><th>Horário</th><th style="cursor:pointer" onclick="inverterOrdemSalas()" title="Clique para inverter a ordem dos plenários">Sala <span class="pz-ordem-ico">↓</span></th><th>Operador em pausa</th><th>Cobertura</th><th class="pz-noprint"></th></tr></thead>
+                        <tbody></tbody>
                     </table>
                 </div>
             </div>
@@ -400,6 +425,7 @@ const CFG_PADRAO = {
     urlEscalaChefe: '',               // só se um dia o doGet do chefe entregar JSON
     colunasPadrao: { operador:9, status:-1, local:2, hora:-1, evento:6 },
 };
+
 
 // ══════════════════════════════════════════════════════════════
 //  PAUSAS-CORE — lógica pura (sem DOM) do planejador de pausas
@@ -1753,13 +1779,11 @@ function estadoPausa(p) {
 const ROTULO_EST = { feita: '✔ feita', agora: '⏳ agora', preparar: '⏰ preparar', futura: '🕐 em breve' };
 
 function gerar() {
-    const tabelaP = document.getElementById('pz-plano');
-    [...tabelaP.querySelectorAll('tbody')].forEach(x => x.remove());
-    tabelaP.insertAdjacentHTML('beforeend', '<tbody></tbody>');
-    tabelaP.querySelector('thead').style.display = '';
-    const tbody = tabelaP.querySelector('tbody');
+    const tbody = document.querySelector('#pz-plano tbody');
     if (!escala || !valoresReunioes) {
         tbody.innerHTML = `<tr><td colspan="5" class="pz-muted" style="padding:18px">${!escala ? `⚠ Sem escala de hoje (${hojeTxt()}): cole a escala do chefe ou carregue o PDF de hoje.${valoresReunioes ? ` As reuniões já foram lidas (${valoresReunioes.length - 1} linhas).` : ''}` : 'Clique em 🔄 Atualizar reuniões.'}</td></tr>`;
+        ['#pz-plano-conf', '#pz-plano-disp'].forEach(s => { document.querySelector(s + ' tbody').innerHTML = ''; });
+        ['pz-cnt-pend', 'pz-cnt-conf', 'pz-cnt-disp'].forEach(i => { document.getElementById(i).textContent = ''; });
         atualizarRelogio(); return;
     }
     const pessoas = PausasCore.aplicarRegras(escala.pessoas, escala.diaSemana, cfg);
@@ -1808,11 +1832,8 @@ function gerar() {
     ultimo = { res, pessoas };
     salvarManual();
 
-    // Tabela
-    if (!res.pausas.length) {
-        tbody.innerHTML = `<tr><td colspan="5" class="pz-muted" style="padding:18px">Ninguém do turno da ${periodo === 'manha' ? 'manhã' : 'tarde'} em reunião precisando de pausa agora.</td></tr>`;
-    } else {
-        const linhaHtml = p => {
+    // Tabelas: a resolver / confirmadas ou lançadas na planilha / dispensadas
+    const linhaHtml = p => {
             const tagEq = `<span class="pz-tag ${p.equipe === 'TQQ' ? 'tqq' : 't36'}">${p.equipe === 'TQQ' ? '18h' : '36h'} · ${p.dur}′</span>` + (p.aConfirmar ? '<span class="pz-tag conf">a confirmar</span>' : '');
             const tagBl = p.bloco === 'ulysses' ? '<span class="pz-tag uly">Ulysses</span>' : p.bloco === 'par' ? '<span class="pz-tag par">par</span>' : p.bloco === 'impar' ? '<span class="pz-tag impar">ímpar</span>' : '';
             const opts = res.opcoes.filter(o => o.nome !== p.operador && (!p.ulysses || o.podeUlysses) && (PausasCore.podeCobrir(o.nome, p.local, cfg).ok || o.nome === p.cobertura))
@@ -1825,37 +1846,34 @@ function gerar() {
                 : p.confirmada
                 ? `<span title="Cobertura confirmada">✔ <b>${esc(p.cobertura)}</b> <span class="pz-tag t36" style="background:rgba(0,176,79,.25);color:#4ade80">confirmada</span></span>`
                 : `<select data-id="${esc(p.id)}" onchange="travar(this.dataset.id, this.value)"><option value="">${p.cobertura ? '— automático —' : '— sem cobertura —'}</option>${opts}</select>`;
-            const estiloLinha = p.dispensada ? ' style="opacity:.55"' : p.confirmada ? ' style="background:rgba(0,0,0,.28);opacity:.72"' : '';
+            const estiloLinha = '';
             return `<tr data-ini="${p.ini}" data-fim="${p.fim}" data-cob="${p.cobertura || p.dispensada ? 1 : 0}"${p.planilha ? ' data-lancado="1"' : ''}${p.dispensada ? ' data-dispensada="1"' : ''}${p.confirmada ? ' data-confirmada="1"' : ''}${estiloLinha}>
                 <td class="pz-hora">${fmt(p.ini)}–${fmt(p.fim)}<span class="pz-est"></span></td>
                 <td>${esc(p.local)} ${tagBl}<div class="pz-muted">${esc(p.evento).slice(0, 70)}</div></td>
                 <td>${esc(p.operador)} ${tagEq}</td>
                 <td>${p.cobertura || p.dispensada ? '' : '<span class="pz-semcob">SEM COBERTURA</span><br>'}${sel}${p.manual ? ' <span class="pz-muted">✋</span>' : ''}${p.avisoIntervalo ? `<div style="color:#fbbf24;font-size:11.5px;margin-top:3px">⚠ ${esc(p.avisoIntervalo)}</div>` : ''}${celulaPorque(p)}</td>
                 <td class="pz-noprint" style="white-space:nowrap">${p.planilha || p.dispensada ? '' : p.confirmada
-                    ? `<button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="confirmarCob(this.dataset.id,'')" title="Destravar para mudar a cobertura">✏ editar</button>`
+                    ? `<button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="confirmarCob(this.dataset.id,'')" title="Volta para A resolver, mantendo a pessoa escolhida">✏ editar</button><button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="voltarAuto(this.dataset.id)" title="Desfaz a confirmação e deixa o sistema escalar de novo">↺ voltar a escalar</button>`
                     : p.cobertura ? `<button style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" data-c="${esc(p.cobertura)}" onclick="confirmarCob(this.dataset.id,this.dataset.c)" title="Confirmar esta cobertura">✔ confirmar</button>` : ''}${p.manual && !p.confirmada ? `<button class="cancelButton" style="margin:0 4px 0 0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="travar(this.dataset.id,'')">↺ auto</button>` : ''}${p.planilha ? '' : p.dispensada
                     ? `<button style="margin:0;padding:3px 8px;font-size:11px" data-id="${esc(p.id)}" onclick="dispensar(this.dataset.id,false)" title="Voltar a precisar de cobertura">↩ voltar a cobrir</button>`
                     : p.confirmada ? '' : `<button class="cancelButton" style="margin:0;padding:3px 8px;font-size:11px;color:#f87171" data-id="${esc(p.id)}" onclick="dispensar(this.dataset.id,true)" title="Esta pausa não precisa de cobertura (ex.: os operadores se revezam)">✕ dispensar</button>`}</td>
             </tr>`;
-        };
-        // Separado em grupos: a resolver / confirmadas e lançadas / dispensadas
-        const grupos = [
-            { tit: '⏳ A resolver', cor: '#f59e0b', f: p => !p.dispensada && !p.planilha && !p.confirmada },
-            { tit: '✔ Cobertura confirmada / lançada na planilha', cor: '#22c55e', f: p => !p.dispensada && (p.planilha || p.confirmada),
-              extra: l => { const n = l.filter(p => p.planilha).length; return n ? ` · ${n} da planilha` : ''; } },
-            { tit: '🚫 Cobertura dispensada', cor: '#94a3b8', f: p => p.dispensada },
-        ];
-        const cab = document.querySelector('#pz-plano thead tr').innerHTML;
-        document.querySelector('#pz-plano thead').style.display = 'none';
-        const tabela = document.getElementById('pz-plano');
-        [...tabela.querySelectorAll('tbody')].forEach(x => x.remove());
-        tabela.insertAdjacentHTML('beforeend', grupos.map(g => {
-            const l = res.pausas.filter(g.f);
-            if (!l.length) return '';
-            return `<tbody class="pz-grupo"><tr class="pz-grupo-tit"><td colspan="5" style="border-left:4px solid ${g.cor};padding:12px 12px 6px;font-weight:700;font-size:14px;background:transparent">${g.tit} <span class="pz-muted" style="font-weight:400">(${l.length}${g.extra ? g.extra(l) : ''})</span></td></tr>
-                <tr class="pz-grupo-cab">${cab}</tr>${l.map(linhaHtml).join('')}</tbody>`;
-        }).join(''));
-    }
+    };
+    const grupos = {
+        pend: res.pausas.filter(p => !p.dispensada && !p.planilha && !p.confirmada),
+        conf: res.pausas.filter(p => !p.dispensada && (p.planilha || p.confirmada)),
+        disp: res.pausas.filter(p => p.dispensada),
+    };
+    const vazio = t => `<tr><td colspan="5" class="pz-muted" style="padding:14px">${t}</td></tr>`;
+    const semCobN = grupos.pend.filter(p => !p.cobertura).length;
+    tbody.innerHTML = !res.pausas.length
+        ? vazio(`Ninguém do turno da ${periodo === 'manha' ? 'manhã' : 'tarde'} em reunião precisando de pausa agora.`)
+        : grupos.pend.length ? grupos.pend.map(linhaHtml).join('') : vazio('✔ Nada a resolver: todas confirmadas, lançadas na planilha ou dispensadas.');
+    document.querySelector('#pz-plano-conf tbody').innerHTML = grupos.conf.length ? grupos.conf.map(linhaHtml).join('') : vazio('Nenhuma cobertura confirmada ainda.');
+    document.querySelector('#pz-plano-disp tbody').innerHTML = grupos.disp.length ? grupos.disp.map(linhaHtml).join('') : vazio('Nenhuma pausa dispensada.');
+    document.getElementById('pz-cnt-pend').textContent = `(${grupos.pend.length}${semCobN ? ` · ${semCobN} sem cobertura` : ''})`;
+    document.getElementById('pz-cnt-conf').textContent = `(${grupos.conf.length}${grupos.conf.some(p => p.planilha) ? ` · ${grupos.conf.filter(p => p.planilha).length} da planilha` : ''})`;
+    document.getElementById('pz-cnt-disp').textContent = `(${grupos.disp.length})`;
 
     // Roteiros
     const usados = res.candidatos.filter(c => c.rota.length);
@@ -1915,7 +1933,7 @@ function atualizarRelogio() {
     if (!periodoManual && perAgora !== periodo) { definirPeriodo(perAgora, false); return; }
 
     const al = document.getElementById('pz-alarme');
-    const linhas = [...document.querySelectorAll('#pz-plano tbody tr[data-ini]')];
+    const linhas = [...document.querySelectorAll('.pz-plano tbody tr[data-ini]')];
     const ehHoje = escala && escala.data === hojeTxt();
     let titulo = 'COAUD — Pausas e Coberturas';
     if (!ehHoje || !linhas.length || !ultimo) { al.className = ''; al.innerHTML = ''; document.title = titulo; return; }
@@ -2030,7 +2048,7 @@ function inverterOrdemSalas() {
     cfg.ordemSalas = (cfg.ordemSalas || 'desc') === 'desc' ? 'asc' : 'desc';
     marcarCfg(); gravarLS(LS.cfg, cfg);
     if (conectado()) salvarCfgNaPlanilha().catch(() => {});
-    document.getElementById('pz-ordem-ico').textContent = cfg.ordemSalas === 'desc' ? '↓' : '↑';
+    document.querySelectorAll('.pz-ordem-ico').forEach(el => { el.textContent = cfg.ordemSalas === 'desc' ? '↓' : '↑'; });
     gerar();
 }
 function confirmarCob(id, nome) {
@@ -2038,6 +2056,11 @@ function confirmarCob(id, nome) {
     if (nome) { manual.confirmadas[id] = nome; manual.travas[id] = nome; }
     else delete manual.confirmadas[id];            // editar: destrava, mantendo a pessoa escolhida
     salvarManual(true); gerar();
+}
+// Confirmada → volta ao automático (desfaz confirmação e escolha manual)
+function voltarAuto(id) {
+    if (manual.confirmadas) delete manual.confirmadas[id];
+    travar(id, '');
 }
 function dispensar(id, sim) {
     manual.dispensadas = manual.dispensadas || {};
@@ -2245,7 +2268,7 @@ if (escala && manual.chave !== escala.titulo) manual = { chave: escala.titulo, t
 mostrarInfoEscala();
 marcarUlyModo();
 mostrarLinhaChefe();
-document.getElementById('pz-ordem-ico').textContent = (cfg.ordemSalas || 'desc') === 'desc' ? '↓' : '↑';
+document.querySelectorAll('.pz-ordem-ico').forEach(el => { el.textContent = (cfg.ordemSalas || 'desc') === 'desc' ? '↓' : '↑'; });
 mostrarColadoReun();
 definirPeriodo(periodo, false);
 // ══════════════════════════════════════════════════════
