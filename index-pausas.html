@@ -2189,22 +2189,31 @@ function sugestoesRegra(p, sug) {
     const tem = tx => (cfg.preferencias || []).some(r => PausasCore.norm(r.texto) === PausasCore.norm(tx));
     const out = [];
     if (!(cfg.preferencias || []).some(r => (PausasCore.lerPreferencia(r.texto) || {}).tipo === 'grupo') && pareceMulher(p.operador) && pareceMulher(p.cobertura))
-        out.push({ tipo: 'pref', texto: 'mulher cobre mulher', rot: '♀ mulher cobre mulher', mulheres: [p.operador, p.cobertura] });
+        out.push({ tipo: 'pref', texto: 'mulher cobre mulher', rot: 'Sempre que der, mulher cobre mulher', mulheres: [p.operador, p.cobertura] });
     const cob = curto(p.cobertura), velho = sug ? curto(sug) : '';
-    if (cob && !tem(`${cob} prefere ${sala}`)) out.push({ tipo: 'pref', texto: `${cob} prefere ${sala}`, rot: `${cob} prefere ${sala}` });
-    if (velho && velho !== cob && !tem(`${velho} evita ${sala}`)) out.push({ tipo: 'pref', texto: `${velho} evita ${sala}`, rot: `${velho} evita ${sala}` });
-    if (sug && sug !== p.cobertura) out.push({ tipo: 'restr', nome: sug, regra: `não ${sala}`, rot: `🚫 ${velho} nunca ${sala}` });
+    if (cob && !tem(`${cob} prefere ${sala}`)) out.push({ tipo: 'pref', texto: `${cob} prefere ${sala}`, rot: `Sempre que der, ${cob} cobre o ${sala}` });
+    if (velho && velho !== cob && !tem(`${velho} evita ${sala}`)) out.push({ tipo: 'pref', texto: `${velho} evita ${sala}`, rot: `Sempre que der, não mandar ${velho} ao ${sala}` });
+    if (sug && sug !== p.cobertura) out.push({ tipo: 'restr', nome: sug, regra: `não ${sala}`, rot: `Nunca mandar ${velho} ao ${sala}` });
     return out;
 }
+const regraAberta = new Set();
 function chipsAprender(p, sug) {
     if (!p.cobertura) return '';
     const feito = (manual.aprendido || {})[p.id];
-    if (feito) return `<div class="pz-muted" style="font-size:11px;color:#4ade80">📌 aprendido: ${esc(feito)}</div>`;
+    if (feito) return `<div class="pz-muted" style="font-size:11px;color:#4ade80;margin-top:3px">📌 Regra criada: ${esc(feito)}</div>`;
     const ss = sugestoesRegra(p, sug);
     if (!ss.length) return '';
-    return `<div style="margin-top:3px;font-size:10.5px"><span class="pz-muted">📌 aprender:</span> ` + ss.map((s, k) =>
-        `<button class="cancelButton" style="margin:2px 3px 0 0;padding:1px 7px;font-size:10.5px" data-id="${esc(p.id)}" data-k="${k}" onclick="aprenderRegra(this.dataset.id,+this.dataset.k)" title="${s.tipo === 'restr' ? 'Regra fixa: nunca escolhe' : 'Preferência: segue sempre que possível'}">${esc(s.rot)}</button>`).join('') + '</div>';
+    const id = esc(p.id);
+    if (!regraAberta.has(p.id))
+        return `<div style="margin-top:3px"><button class="cancelButton" style="margin:0;padding:2px 8px;font-size:11px" data-id="${id}" onclick="abrirRegra(this.dataset.id,true)">📌 Quer criar uma regra?</button></div>`;
+    return `<div style="margin-top:4px;font-size:11.5px">
+        <select id="pz-regra-${id}" style="margin:0;padding:3px 6px;font-size:11.5px;max-width:330px">${ss.map((s, k) => `<option value="${k}">${esc(s.rot)}</option>`).join('')}</select>
+        <button style="margin:0 0 0 4px;padding:2px 8px;font-size:11px" data-id="${id}" onclick="aprenderRegra(this.dataset.id,+document.getElementById('pz-regra-'+this.dataset.id).value)">✔ Criar</button>
+        <button class="cancelButton" style="margin:0 0 0 2px;padding:2px 8px;font-size:11px" data-id="${id}" onclick="abrirRegra(this.dataset.id,false)">cancelar</button>
+        <div class="pz-muted" style="font-size:10.5px;margin-top:2px">"Sempre que der" o sistema segue quando possível; "Nunca" é proibido. O motivo escrito acima fica junto da regra.</div>
+    </div>`;
 }
+function abrirRegra(id, abrir) { if (abrir) regraAberta.add(id); else regraAberta.delete(id); gerar(); }
 async function aprenderRegra(id, k) {
     const p = ultimo && ultimo.res.pausas.find(x => x.id === id); if (!p) return;
     const s = sugestoesRegra(p, (manual.sugerido || {})[id])[k]; if (!s) return;
@@ -2222,7 +2231,7 @@ async function aprenderRegra(id, k) {
         cfg.restricoes = cfg.restricoes || [];
         cfg.restricoes.push({ nome: s.nome, regra: s.regra, justificativa: just });
     }
-    manual.aprendido = manual.aprendido || {}; manual.aprendido[id] = s.rot.replace(/^🚫 /, '');
+    manual.aprendido = manual.aprendido || {}; manual.aprendido[id] = s.rot; regraAberta.delete(id);
     salvarManual(true);
     marcarCfg(); gravarLS(LS.cfg, cfg); desenharCfg(); gerar();
     setProgress(`📌 Aprendido: ${s.rot}`);
