@@ -991,10 +991,11 @@ const PausasCore = (() => {
         const preCob = [];             // coberturas já lançadas na planilha (INTERVALO)
         const semPausa = (cfg.tiposSemPausa || []).map(norm).filter(Boolean);
         // ocupado a partir de: hora da reunião/tarefa mais cedo (sem hora = ocupado desde já)
-        const marcar = (nome, hora) => { const h = hora == null ? 0 : hora; if (!ocupados.has(nome) || h < ocupados.get(nome)) ocupados.set(nome, h); };
+        const ondeOcupado = new Map();   // nome → sala da reunião mais cedo
+        const marcar = (nome, hora, local) => { const h = hora == null ? 0 : hora; if (!ocupados.has(nome) || h < ocupados.get(nome)) { ocupados.set(nome, h); ondeOcupado.set(nome, local || ''); } };
         ativas.forEach(r => {
             // nomes que aparecem em outras colunas da mesma linha também estão ocupados
-            if (!r.intervalo) (r.outrosNomes || []).forEach(n => marcar(n, r.hora));
+            if (!r.intervalo) (r.outrosNomes || []).forEach(n => marcar(n, r.hora, r.local));
             const p = r.operador ? acharPessoa(r.operador, pessoas) : null;
             if (!p) { if (r.operador) naoEncontrados.add(r.operador); return; }
             if (r.intervalo) {   // "INTERVALO 17:00 / 17:15" = a mesma pessoa cobre duas pausas seguidas na sala
@@ -1002,7 +1003,7 @@ const PausasCore = (() => {
                     .forEach(h => preCob.push({ r: Object.assign({}, r, { intervaloHora: h }), p }));
                 return;
             }
-            marcar(p.nome, r.hora);
+            marcar(p.nome, r.hora, r.local);
             if (!r.local) return;
             if (semPausa.some(t => norm(r.textoLinha || '').includes(t))) {   // ex.: Desligar Equipamento
                 r.tarefa = semPausa.filter(t => norm(r.textoLinha || '').includes(t)).sort((a, b) => b.length - a.length)[0] || 'tarefa';   // o termo mais longo (desmontagem ≠ montagem)
@@ -1078,7 +1079,7 @@ const PausasCore = (() => {
           .filter(p => !ocupados.has(p.nome) || ocupados.get(p.nome) - (+cfg.margemMin || 0) > refPausa)   // reunião só depois: livre até ir para a cabine
           .map(p => ({
                 nome: p.nome, inicio: p.inicio, fim: p.fim, periodo: p.periodo, equipe: p.equipe,
-                livreAte: ocupados.has(p.nome) ? ocupados.get(p.nome) : null, livreEm: 0, ultimoBloco: null, n: 0, rota: [],
+                livreAte: ocupados.has(p.nome) ? ocupados.get(p.nome) : null, livreLocal: ondeOcupado.get(p.nome) || '', livreEm: 0, ultimoBloco: null, n: 0, rota: [],
                 podeUlysses: estaNaLista(p.nome, ulyAut),
           }));
 
@@ -1237,7 +1238,7 @@ const PausasCore = (() => {
                 if (n.ulysses && cfg.ulyssesModo === 'sequencial' && c.ultimoBloco === 'ulysses') motivos.push('cobre o Ulysses em sequência');
                 else if (c.ultimoBloco && c.ultimoBloco === n.bloco && (n.bloco === 'par' || n.bloco === 'impar')) motivos.push(`segue no bloco ${n.bloco === 'par' ? 'par' : 'ímpar'}`);
                 if (n.ulysses) motivos.push('autorizado no Ulysses');
-                motivos.push(c.livreAte != null ? `livre até ${fmt(c.livreAte - (+cfg.margemMin || 0))} (reunião ${fmt(c.livreAte)})` : (c.n ? `livre (${c.n + 1}ª cobertura dele)` : 'livre e sem cobertura ainda'));
+                motivos.push(c.livreAte != null ? `livre até ${fmt(c.livreAte - (+cfg.margemMin || 0))} (reunião ${fmt(c.livreAte)}${c.livreLocal ? ' no ' + c.livreLocal : ''})` : (c.n ? `livre (${c.n + 1}ª cobertura dele)` : 'livre e sem cobertura ainda'));
                 if (c.jaEscalado) motivos.push('já escalado hoje — usado por falta de outro');
                 if (c.periodo !== periodo) motivos.push('de outro turno');
                 const rs = restricoesDe(c.nome, cfg); if (rs.length) motivos.push(`respeita: ${rs.map(r => r.regra).join('; ')}`);
@@ -1262,7 +1263,7 @@ const PausasCore = (() => {
         pausas.sort((a, b) => (a.ini - b.ini) || ((a.numero || 0) - (b.numero || 0)));
 
         // Para a lista de opções no select de cada linha
-        const opcoes = candidatos.filter(c => !c.soIntervalo).map(c => ({ nome: c.nome, podeUlysses: c.podeUlysses, livreAte: c.livreAte, periodo: c.periodo, jaEscalado: c.jaEscalado || '',
+        const opcoes = candidatos.filter(c => !c.soIntervalo).map(c => ({ nome: c.nome, podeUlysses: c.podeUlysses, livreAte: c.livreAte, livreLocal: c.livreLocal || '', periodo: c.periodo, jaEscalado: c.jaEscalado || '',
             intervalo: (intervalos.get(c.nome) || []).map(v => `${v.local.replace(/plen[aá]rio\s*/i, 'Pl. ')}${v.hora != null ? ' ' + fmt(v.hora) : ''}`).join(', ') }));
         const intervaloTxt = {};
         intervalos.forEach((v, k) => { intervaloTxt[k] = v.map(x => `${x.local.replace(/plen[aá]rio\s*/i, 'Pl. ')}${x.hora != null ? ' ' + fmt(x.hora) : ''}`).join(', '); });
@@ -2156,11 +2157,22 @@ function dispensar(id, sim) {
     if (sim) { manual.dispensadas[id] = true; delete manual.travas[id]; if (manual.confirmadas) delete manual.confirmadas[id]; } else delete manual.dispensadas[id];
     salvarManual(true); gerar();
 }
+// Onde está escalado quem vai cobrir (reunião mais tarde, já trabalhou hoje, INTERVALO lançado)
+function agendaCobridor(p) {
+    if (!p.cobertura || p.planilha || !ultimo) return '';
+    const o = (ultimo.res.opcoes || []).find(x => x.nome === p.cobertura);
+    if (!o) return '';
+    const partes = [];
+    if (o.livreAte != null) partes.push(`escalado às ${fmt(o.livreAte)}${o.livreLocal ? ' no ' + o.livreLocal : ''} (livre até ${fmt(o.livreAte - (+cfg.margemMin || 0))})`);
+    if (o.jaEscalado) partes.push(`já escalado hoje: ${o.jaEscalado}`);
+    if (o.intervalo) partes.push(`INTERVALO ${o.intervalo}`);
+    return partes.length ? `<div class="pz-muted" style="font-size:11px;margin-top:2px;color:#93c5fd">📍 ${esc(curto(p.cobertura))}: ${esc(partes.join(' · '))}</div>` : '';
+}
 function celulaPorque(p) {
     const just = (manual.justificativas || {})[p.id] || '';
     const sug = (manual.sugerido || {})[p.id];
     if (p.manual && !p.planilha && !p.dispensada) {
-        return `<div class="pz-porque" style="margin-top:4px">
+        return agendaCobridor(p) + `<div class="pz-porque" style="margin-top:4px">
             ${sug && sug !== p.cobertura ? `<div class="pz-muted" style="font-size:11px">sistema tinha sugerido: ${esc(sug)}</div>` : ''}
             ${p.confirmada ? (just ? `<div class="pz-muted" style="font-size:11px">📝 ${esc(just)}</div>` : '') + chipsAprender(p, sug)
               : `<input type="text" class="pz-just" data-id="${esc(p.id)}" value="${esc(just)}" placeholder="por que esta escolha? (opcional)"
