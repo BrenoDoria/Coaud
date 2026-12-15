@@ -69,6 +69,19 @@
         details.pz-cfg summary { cursor:pointer; font-weight:700; padding:6px 0; }
         .pz-add { width:100%; box-sizing:border-box; margin-top:4px; padding:5px 7px; font-size:12px; background:rgba(127,127,127,.08); color:inherit; border:1px dashed rgba(127,127,127,.5); border-radius:4px; }
         .pz-nomeaviso { font-size:11px; color:#e0a030; margin-top:3px; }
+        .pz-lista { display:flex; flex-wrap:wrap; gap:5px; min-height:28px; padding:6px; border:1px solid rgba(127,127,127,.3); border-radius:4px; background:rgba(127,127,127,.05); max-height:220px; overflow:auto; }
+        .pz-item { cursor:default; display:inline-flex; align-items:center; gap:4px; }
+        .pz-x { margin:0 0 0 2px !important; padding:0 5px !important; border:0 !important; background:transparent !important; color:#f87171 !important; cursor:pointer; font-size:12px; line-height:1; min-width:0 !important; box-shadow:none !important; }
+        .pz-x:hover { background:rgba(239,68,68,.2) !important; border-radius:8px; }
+        .pz-regra-item { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; font-size:12px; padding:3px 4px; border-bottom:1px dashed rgba(127,127,127,.2); }
+        .pz-lista-add { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:4px; }
+        .pz-lista-add .pz-add { margin-top:0; }
+        .pz-auto-wrap { position:relative; flex:1 1 240px; }
+        .pz-auto { display:none; position:absolute; z-index:50; left:0; right:0; top:100%; background:var(--card-bg, #1e293b); border:1px solid rgba(127,127,127,.45); border-radius:4px; box-shadow:0 6px 18px rgba(0,0,0,.35); max-height:240px; overflow:auto; }
+        .pz-auto-item { padding:6px 9px; font-size:12.5px; cursor:pointer; }
+        .pz-auto-item.sel, .pz-auto-item:hover { background:rgba(0,176,79,.22); }
+        .pz-auto-item.novo { color:#fbbf24; }
+        .pz-auto-vazio { padding:6px 9px; font-size:12px; opacity:.7; }
         .pz-nomeaviso button { font-size:11px; padding:1px 6px; margin:2px 4px 0 0; cursor:pointer; }
         .pz-cfg textarea { width:100%; min-height:140px; font: 12px/1.45 ui-monospace, monospace; box-sizing:border-box;
                            background: rgba(127,127,127,.08); color:inherit; border:1px solid rgba(127,127,127,.35); border-radius:4px; padding:8px; }
@@ -303,7 +316,7 @@
                         <div>
                             <h3>Autorizados no Ulysses — Tarde</h3>
                             <textarea id="cfg-uly-tarde"></textarea>
-                            <div class="pz-muted">Um nome por linha. Pode ser nome curto (ex.: "Leandro Calixto").</div>
+                            <div class="pz-muted">Digite nome ou sobrenome no campo e escolha. ✕ tira da lista.</div>
                         </div>
                         <div>
                             <h3>Autorizados no Ulysses — Manhã</h3>
@@ -312,7 +325,20 @@
                         <div style="grid-column: 1 / -1">
                             <h3>Restrições de quem cobre (com justificativa)</h3>
                             <textarea id="cfg-restricoes" style="min-height:90px" placeholder="Adson Miranda dos Anjos = só plenários 1-16 | limitação física&#10;Fulano de Tal = não Salão Nobre | motivo&#10;Beltrano = só Ulysses | motivo"></textarea>
-                            <div class="pz-muted">Uma por linha: <b>Nome = regra | justificativa</b>. Regras entendidas: <i>só plenários 1-16</i>, <i>não &lt;sala&gt;</i>, <i>só &lt;sala&gt;</i>. O sistema nunca escolhe a pessoa fora da regra; se você escolher à mão, ele avisa.</div>
+                            <div class="pz-muted">Regras entendidas: <i>só plenários 1-16</i>, <i>não &lt;sala&gt;</i>, <i>só &lt;sala&gt;</i>. O sistema nunca escolhe a pessoa fora da regra.</div>
+                        </div>
+                        <div style="grid-column: 1 / -1">
+                            <h3>Preferências — "sempre que possível" (não bloqueiam, não geram alerta)</h3>
+                            <textarea id="cfg-prefs" style="min-height:70px" placeholder="mulher cobre mulher | combinado da equipe&#10;Orlando Villavicencio prefere Plenário 05 | motivo&#10;William Neves evita Salão Nobre | motivo"></textarea>
+                            <div class="pz-muted">Entendidas: <i>mulher cobre mulher</i>, <i>prefere &lt;sala ou plenários 1-10&gt;</i>, <i>evita &lt;sala&gt;</i>. Quando dá, o sistema segue; quando não dá, escolhe outro sem reclamar.</div>
+                        </div>
+                        <div>
+                            <h3>Operadoras (mulheres)</h3>
+                            <textarea id="cfg-mulheres"></textarea>
+                            <div class="pz-row" style="margin-top:4px">
+                                <button class="cancelButton" style="margin:0;padding:3px 8px;font-size:11px" onclick="sugerirMulheres()">+ Sugerir pela escala</button>
+                            </div>
+                            <div class="pz-muted">Usada pela preferência "mulher cobre mulher".</div>
                         </div>
                         <div>
                             <h3>Nunca disponíveis para cobrir</h3>
@@ -412,6 +438,28 @@ const CFG_PADRAO = {
     // Restrições de quem cobre (regra + justificativa). Regras: "só plenários 1-16", "não Salão Nobre", "só Ulysses"
     restricoes: [
         { nome: 'Adson Miranda dos Anjos', regra: 'só plenários 1-16', justificativa: 'limitação física: não vai aos locais mais distantes' },
+    ],
+    // Preferências "sempre que possível" (não bloqueiam): "mulher cobre mulher", "Fulano prefere Plenário 05", "Fulano evita Salão Nobre"
+    preferencias: [],
+    mulheres: [],                     // operadoras (para "mulher cobre mulher")
+    // Todos os operadores conhecidos (o sistema acrescenta sozinho quem aparecer em escala/reunião)
+    operadores: [
+        'Adson Miranda dos Anjos', 'Alexander Rafael Carvalho Paim', 'Alison Silva de Oliveira', 'Allan Cosseti Ardisson',
+        'Ana Clara Cardoso de Oliveira', 'Anderson Edver da Silva Rocha', 'Antonio Batista Ângelo', 'Antonio Rodrigues Siqueira Filho',
+        'Arley Carvalho Alves', 'Breno Doria Felicio', 'Bruno Fernandes Braga', 'Bruno Rodrigues do Prado',
+        'Carlos Cesar José da Silva', 'Carlos Eduardo Guedes da Silva', 'Claudio Marcelo do Nascimento', 'Daniel Deluze Braga',
+        'Davi Aragão de Paula Gonçalves', 'Douglas Batista da Silva', 'Emanuel Silveira Costa', 'Emmanuel do Amaral Ildefonso',
+        'Erika Fedosseeff Auler', 'Eromilson Monteiro Dutra Chaves', 'Evellyn Mendes de Souza Nunes', 'Felipe Omena Vasconcellos de Assis',
+        'Fernando de Sousa Vasconcelos', 'Francisco Juniel Sousa e Silva', 'Francisco Marcelino de Lima Medeiros', 'Helyeber Feitosa Ferreira',
+        'Igor Mendes dos Santos', 'Isaias Pereira Soares', 'Joel Luiz de Sá Silva', 'Joel Pereira Santos',
+        'José Nilton Abraão de Sousa', 'Juliano Gustavo Pedro de Oliveira', 'Jônatas Soares de Andrade', 'Kely Berlinck Freire',
+        'Kleber de Araújo Moura', 'Leandro Calixto da Silva', 'Leandro Silva Lima Alves', 'Leonardo Augusto de Freitas',
+        'Letícia Barboza de Araújo', 'Lívia Maria de Souza', 'Marcelo Gomes da Silva', 'Marcos Borges de Souza',
+        'Marcos Murilo Antunes', 'Marcus Aurelius Fernandes de Moura', 'Massilon Alves de Sousa Filho', 'Matheus Henrique Felix Barbosa',
+        'Orlando Villavicencio Venegas', 'Reynaldo Jesse Rodrigues da Silva', 'Robson da Silva Ferreira', 'Ronaldo Jovino da Silva',
+        'Rondney Rodrigues Alves Sousa', 'Rosivan Agustinho Pereira', 'Samuel Ribeiro da Silva', 'Suzana Silva de Oliveira',
+        'Thiago Veríssimo Cabral Freitas', 'Wellington Jorge Sousa Mendes', 'Wendel Vieira da Costa', 'Wesley Maurício Ribeiro França',
+        'William Neves da Silva', 'Wirlem Silva Alves',
     ],
     nuncaDisponiveis: ['Breno Doria Felicio','Antonio Batista Ângelo'],
     equipeManual: [],
@@ -854,6 +902,34 @@ const PausasCore = (() => {
         if (so) return salas.every(sl => salaKey(sl).includes(salaKey(so[2])) || (/ulyss|ulisses/.test(so[2]) && infoLocal(sl).ulysses));
         return true;   // regra que o sistema não entende: não bloqueia (aparece como observação)
     }
+    // ── Preferências ("sempre que possível"): nunca bloqueiam, nunca geram alerta, só pesam na escolha
+    //  { texto, justificativa } — "mulher cobre mulher" | "Fulano prefere Plenário 05" | "Fulano evita Salão Nobre"
+    function lerPreferencia(txt) {
+        const t = semAcento(txt);
+        if (/^mulher(es)?\s+(cobre|cobrem|cobrindo)\s+mulher/.test(t)) return { tipo: 'grupo', grupo: 'mulheres' };
+        const m = /^(.+?)\s+(prefere|evita)\s+(?:o |a |os |as |no |na |nos |nas )?(.+)$/i.exec(String(txt || '').trim());
+        if (m) return { tipo: semAcento(m[2]), nome: m[1].trim(), alvo: m[3].trim() };
+        return null;
+    }
+    const ehMulher = (nome, cfg) => estaNaLista(nome, cfg.mulheres || []);
+    function pesoPreferencias(c, n, cfg, depois) {
+        let pts = 0; const motivos = [];
+        (cfg.preferencias || []).forEach(pr => {
+            const r = lerPreferencia(pr.texto); if (!r) return;
+            if (r.tipo === 'grupo') {
+                const opM = ehMulher(n.operador, cfg), cbM = ehMulher(c.nome, cfg);
+                if (opM && cbM) { pts -= 25; motivos.push(pr.texto); }
+                // guarda a mulher livre para uma operadora que ainda vai precisar
+                else if (!opM && cbM && depois.some(x => ehMulher(x.operador, cfg))) pts += 12;
+            } else if (pontuarNome(r.nome, c.nome) > 0 || acharPessoa(r.nome, [c.nome])) {
+                const alvo = semAcento(r.alvo);
+                const bate = /\d+\s*(?:a|-|ate)\s*\d+/.test(alvo) ? regraPermite('so plenarios ' + alvo.replace(/^plen\w*\s*/, ''), n.local) : regraPermite('so ' + alvo, n.local);
+                if (r.tipo === 'prefere') { if (bate) { pts -= 8; motivos.push(pr.texto); } else pts += 4; }
+                if (r.tipo === 'evita' && bate) pts += 14;
+            }
+        });
+        return { pts, motivos };
+    }
     function podeCobrir(nome, local, cfg) {
         const bloqueio = restricoesDe(nome, cfg).find(r => !regraPermite(r.regra, local));
         return bloqueio ? { ok: false, regra: bloqueio.regra, justificativa: bloqueio.justificativa || '' } : { ok: true };
@@ -1121,7 +1197,6 @@ const PausasCore = (() => {
             if (c) usar(c, n, ini);
             feitas.add(n.id);
             const pc = podeCobrir(travas[n.id], n.local, cfg);
-            if (!pc.ok) avisos.push({ tipo: 'alerta', txt: `${travas[n.id]} tem a restrição "${pc.regra}"${pc.justificativa ? ' (' + pc.justificativa + ')' : ''} e foi escolhido para ${n.local}.` });
             pausas.push({ ...n, ini, fim: ini + n.dur, cobertura: travas[n.id], manual: true, porque: pc.ok ? 'escolha manual' : `escolha manual — fere a restrição "${pc.regra}"` });
         });
 
@@ -1132,8 +1207,10 @@ const PausasCore = (() => {
         });
 
         // 3d) restante automático
-        necessidades.filter(n => !feitas.has(n.id)).forEach(n => {
-            let melhor = null, melhorPts = Infinity, melhorIni = null;
+        const fila = necessidades.filter(n => !feitas.has(n.id));
+        fila.forEach((n, iFila) => {
+            const depois = fila.slice(iFila + 1);
+            let melhor = null, melhorPts = Infinity, melhorIni = null, melhorPref = [];
             const barrados = [];
             candidatos.forEach(c => {
                 if (c.nome === n.operador || c.soIntervalo) return;   // em reunião: só faz o INTERVALO lançado
@@ -1149,11 +1226,13 @@ const PausasCore = (() => {
                 if (c.periodo !== periodo) pts += 3;                           // prefere gente do próprio turno
                 if (c.jaEscalado) pts += 10;                                   // já trabalhou hoje: por último
                 pts += c.n * 0.5;
-                if (pts < melhorPts) { melhorPts = pts; melhor = c; melhorIni = ini; }
+                const pf = pesoPreferencias(c, n, cfg, depois);
+                pts += pf.pts;
+                if (pts < melhorPts) { melhorPts = pts; melhor = c; melhorIni = ini; melhorPref = pf.motivos; }
             });
             const notaBarrados = barrados.length ? `fora por restrição: ${barrados.join(', ')}` : '';
             if (melhor) {
-                const c = melhor, motivos = [];
+                const c = melhor, motivos = melhorPref.map(x => `preferência: ${x}`);
                 if (melhorIni > n.pref) motivos.push(`pausa adiada ${melhorIni - n.pref} min (ninguém livre às ${fmt(n.pref)})`);
                 if (n.ulysses && cfg.ulyssesModo === 'sequencial' && c.ultimoBloco === 'ulysses') motivos.push('cobre o Ulysses em sequência');
                 else if (c.ultimoBloco && c.ultimoBloco === n.bloco && (n.bloco === 'par' || n.bloco === 'impar')) motivos.push(`segue no bloco ${n.bloco === 'par' ? 'par' : 'ímpar'}`);
@@ -1162,7 +1241,6 @@ const PausasCore = (() => {
                 if (c.jaEscalado) motivos.push('já escalado hoje — usado por falta de outro');
                 if (c.periodo !== periodo) motivos.push('de outro turno');
                 const rs = restricoesDe(c.nome, cfg); if (rs.length) motivos.push(`respeita: ${rs.map(r => r.regra).join('; ')}`);
-                if (notaBarrados) motivos.push(notaBarrados);
                 usar(melhor, n, melhorIni);
                 pausas.push({ ...n, ini: melhorIni, fim: melhorIni + n.dur, cobertura: melhor.nome, manual: false, porque: motivos.join(' · ') });
             } else {
@@ -1197,7 +1275,7 @@ const PausasCore = (() => {
         return { pausas, candidatos, opcoes, avisos, intervaloTxt, jaEscaladoTxt, diag, ocupados: [...ocupados.keys()].filter(n => ocupados.get(n) - (+cfg.margemMin || 0) <= refPausa) };
     }
 
-    return { podeCobrir, restricoesDe, regraPermite, salaKey, lerReunioesTexto, lerEscalaTexto, juntarEscalas, lerEscalaJson, dataDoTitulo, equipeNorm, mesmaData, hm, fmt, norm, pontuarNome, acharPessoa, estaNaLista, lerEscala, aplicarRegras, tipoDia, infoLocal, lerReunioes, detectarColunas, planejar };
+    return { lerPreferencia, ehMulher, podeCobrir, restricoesDe, regraPermite, salaKey, lerReunioesTexto, lerEscalaTexto, juntarEscalas, lerEscalaJson, dataDoTitulo, equipeNorm, mesmaData, hm, fmt, norm, pontuarNome, acharPessoa, estaNaLista, lerEscala, aplicarRegras, tipoDia, infoLocal, lerReunioes, detectarColunas, planejar };
 })();
 
 </script>
@@ -1241,6 +1319,8 @@ let cfg = Object.assign(JSON.parse(JSON.stringify(CFG_PADRAO)), lerLS(LS.cfg, {}
 if (!cfg.colunasTravadas) delete cfg.colunasFixas;
 if (cfg.margemMin == null || +cfg.margemMin === 10) cfg.margemMin = 60;   // regra nova: 1 h antes da reunião
 if (/AKfycbwTx0kO/.test(cfg.urlEscalaChefe || '')) cfg.urlEscalaChefe = '';
+if (!Array.isArray(cfg.preferencias)) cfg.preferencias = [];
+if (!Array.isArray(cfg.mulheres)) cfg.mulheres = [];
 if (!Array.isArray(cfg.restricoes)) cfg.restricoes = JSON.parse(JSON.stringify(CFG_PADRAO.restricoes));
 CFG_PADRAO.tiposSemPausa.forEach(x => { if (cfg.tiposSemPausa && !cfg.tiposSemPausa.includes(x)) cfg.tiposSemPausa.push(x); });
 ['tiposSemPausa', 'ulyssesModo', 'avisoMin', 'urlEscalaChefe', 'principalEhUlysses'].forEach(k => { if (cfg[k] == null) cfg[k] = CFG_PADRAO[k]; });
@@ -1378,6 +1458,9 @@ async function carregarCfgDaPlanilha(forcar) {
     const lista = k => listas.filter(r => r[0] === k).map(r => (r[1] || '').trim()).filter(Boolean);
     cfg.ulyssesAutorizados = { tarde: lista('ulysses_tarde'), manha: lista('ulysses_manha') };
     cfg.nuncaDisponiveis = lista('nunca_disponiveis');
+    cfg.mulheres = lista('mulher');
+    cfg.operadores = juntarNomes([...lista('operador'), ...(cfg.operadores || []), ...(CFG_PADRAO.operadores || [])]);
+    cfg.preferencias = listas.filter(r => r[0] === 'preferencia' && r[1]).map(r => ({ texto: r[1].trim(), justificativa: (r[2] || '').trim() }));
     const rs = listas.filter(r => r[0] === 'restricao' && r[1]).map(r => lerLinhaRestricao(`${r[1]} = ${r[2] || ''}`)).filter(Boolean);
     if (rs.length || listas.some(r => r[0] === 'restricao')) cfg.restricoes = rs;
     listas.filter(r => r[0] === 'parametro').forEach(([, k, v]) => {
@@ -1405,6 +1488,9 @@ async function salvarCfgNaPlanilha() {
         ...(cfg.ulyssesAutorizados.manha || []).map(n => ['ulysses_manha', n, '']),
         ...(cfg.nuncaDisponiveis || []).map(n => ['nunca_disponiveis', n, '']),
         ...(cfg.restricoes || []).map(r => ['restricao', r.nome, `${r.regra}${r.justificativa ? ' | ' + r.justificativa : ''}`]),
+        ...(cfg.preferencias || []).map(r => ['preferencia', r.texto, r.justificativa || '']),
+        ...(cfg.mulheres || []).map(n => ['mulher', n, '']),
+        ...(cfg.operadores || []).map(n => ['operador', n, '']),
         ...PARAMS.filter(k => cfg[k] !== undefined).map(k => ['parametro', k, JSON.stringify(cfg[k])]),
     ];
     const rotulo = e => e === 'TQQ' ? '18h' : '36h';
@@ -1477,6 +1563,7 @@ async function aoConectar() {
             if (e && (!escala || !escala.pessoas.length)) usarEscala(e, false);
         }
         if (escala) guardarEscalaNaPlanilha(escala).catch(() => {});
+        lerAba(ABAS.escala).then(rows => aprenderOperadores(rows.map(r => r[1]))).catch(() => {});
         Object.values(escalas).filter(e => e.data !== hojeTxt() && e.pendenteNuvem).forEach(e => guardarEscalaNaPlanilha(e).then(() => { e.pendenteNuvem = false; gravarLS(LS.escalas, escalas); }).catch(() => {}));
         setProgress('☁ ' + msg);
         gerar();
@@ -1495,6 +1582,7 @@ function guardarLocal(e) {
 }
 function usarEscala(e, persistir = true) {
     escala = e;
+    try { aprenderOperadores([...(e.pessoas || []), ...(e.fora || [])].map(p => p.nome)); } catch (er) {}
     if (persistir) guardarLocal(e);
     if (manual.chave !== e.titulo) { manual = { chave: e.titulo, travas: {}, incluir: [], excluir: [], ulyModo: null }; gravarLS(LS.manual, manual); }
     if (valoresReunioes) { colunas = cfg.colunasTravadas ? Object.assign(detectar(), cfg.colunasFixas || {}) : detectar(); desenharColunas(); mostrarColunasEmUso(); }
@@ -1635,6 +1723,7 @@ async function carregarReunioesRelay() {
     if (!d.values || d.values.length < 2) throw new Error('relay sem dados' + (d.avisos ? ' (' + d.avisos.join('; ') + ')' : ''));
     valoresReunioes = herdarNomes(d.values);
     colunas = cfg.colunasTravadas ? Object.assign(detectar(), cfg.colunasFixas || {}) : detectar();
+    try { aprenderOperadores(valoresReunioes.slice(1).map(r => r[colunas.operador])); } catch (er) {}
     const el = document.getElementById('pz-reun-info');
     el.textContent = `${valoresReunioes.length - 1} linha(s) · ${agora().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · via relay (${d.fonte})`;
     el.style.color = ''; el.title = d.avisos ? d.avisos.join('\n') : '';
@@ -2073,10 +2162,10 @@ function celulaPorque(p) {
     if (p.manual && !p.planilha && !p.dispensada) {
         return `<div class="pz-porque" style="margin-top:4px">
             ${sug && sug !== p.cobertura ? `<div class="pz-muted" style="font-size:11px">sistema tinha sugerido: ${esc(sug)}</div>` : ''}
-            ${p.confirmada ? (just ? `<div class="pz-muted" style="font-size:11px">📝 ${esc(just)}</div>` : '')
+            ${p.confirmada ? (just ? `<div class="pz-muted" style="font-size:11px">📝 ${esc(just)}</div>` : '') + chipsAprender(p, sug)
               : `<input type="text" class="pz-just" data-id="${esc(p.id)}" value="${esc(just)}" placeholder="por que esta escolha? (opcional)"
                    onchange="justificar(this.dataset.id, this.value)" style="margin:2px 0 0;padding:3px 6px;font-size:11px;width:100%;max-width:330px">
-                 ${sug && sug !== p.cobertura ? `<button class="cancelButton" style="margin:2px 0 0;padding:2px 7px;font-size:10.5px" data-id="${esc(p.id)}" onclick="virarRegra(this.dataset.id)" title="Transformar em regra permanente sobre ${esc(sug)}">📌 virar regra</button>` : ''}`}
+                 ${chipsAprender(p, sug)}`}
             ${p.porque && /fere/.test(p.porque) ? `<div style="color:#fbbf24;font-size:11px">⚠ ${esc(p.porque)}</div>` : ''}
         </div>`;
     }
@@ -2087,7 +2176,68 @@ function justificar(id, txt) {
     if (txt.trim()) manual.justificativas[id] = txt.trim(); else delete manual.justificativas[id];
     salvarManual(true);
 }
-// Transforma a justificativa em regra permanente sobre quem o sistema tinha sugerido
+// ══ Aprender com a escolha manual: um clique vira regra, sem perguntas nem alertas
+const FEMININOS = /^(evellyn|ingrid|raquel|isabel|beatriz|carmen|ester|esther|ruth|rute|liz|luiz[ae]|mirian|miriam|kelly|shirley|suellen|ellen|helen|karen|lilian|vivian|thais|tais|ines|ines|alice|gisele|denise|jaqueline|simone|aline|cristiane|eliane|viviane|rose|jane|irene|ivone|elaine|daiane|joice|naiane|tatiane|rosane|solange|marlene|arlete|ivete)$/;
+function pareceMulher(nome) {
+    if (PausasCore.ehMulher(nome, cfg)) return true;
+    if ((cfg.mulheres || []).length) return false;                 // com lista, vale só a lista
+    const p = PausasCore.norm(nome).split(' ')[0] || '';
+    return FEMININOS.test(p) || (/a$/.test(p) && !/^(luca|joshua|nicola|andrea|elias)$/.test(p));
+}
+function sugestoesRegra(p, sug) {
+    const sala = (p.local || '').split(' + ')[0];
+    const tem = tx => (cfg.preferencias || []).some(r => PausasCore.norm(r.texto) === PausasCore.norm(tx));
+    const out = [];
+    if (!(cfg.preferencias || []).some(r => (PausasCore.lerPreferencia(r.texto) || {}).tipo === 'grupo') && pareceMulher(p.operador) && pareceMulher(p.cobertura))
+        out.push({ tipo: 'pref', texto: 'mulher cobre mulher', rot: '♀ mulher cobre mulher', mulheres: [p.operador, p.cobertura] });
+    const cob = curto(p.cobertura), velho = sug ? curto(sug) : '';
+    if (cob && !tem(`${cob} prefere ${sala}`)) out.push({ tipo: 'pref', texto: `${cob} prefere ${sala}`, rot: `${cob} prefere ${sala}` });
+    if (velho && velho !== cob && !tem(`${velho} evita ${sala}`)) out.push({ tipo: 'pref', texto: `${velho} evita ${sala}`, rot: `${velho} evita ${sala}` });
+    if (sug && sug !== p.cobertura) out.push({ tipo: 'restr', nome: sug, regra: `não ${sala}`, rot: `🚫 ${velho} nunca ${sala}` });
+    return out;
+}
+function chipsAprender(p, sug) {
+    if (!p.cobertura) return '';
+    const feito = (manual.aprendido || {})[p.id];
+    if (feito) return `<div class="pz-muted" style="font-size:11px;color:#4ade80">📌 aprendido: ${esc(feito)}</div>`;
+    const ss = sugestoesRegra(p, sug);
+    if (!ss.length) return '';
+    return `<div style="margin-top:3px;font-size:10.5px"><span class="pz-muted">📌 aprender:</span> ` + ss.map((s, k) =>
+        `<button class="cancelButton" style="margin:2px 3px 0 0;padding:1px 7px;font-size:10.5px" data-id="${esc(p.id)}" data-k="${k}" onclick="aprenderRegra(this.dataset.id,+this.dataset.k)" title="${s.tipo === 'restr' ? 'Regra fixa: nunca escolhe' : 'Preferência: segue sempre que possível'}">${esc(s.rot)}</button>`).join('') + '</div>';
+}
+async function aprenderRegra(id, k) {
+    const p = ultimo && ultimo.res.pausas.find(x => x.id === id); if (!p) return;
+    const s = sugestoesRegra(p, (manual.sugerido || {})[id])[k]; if (!s) return;
+    const just = (manual.justificativas || {})[id] || '';
+    if (s.tipo === 'pref') {
+        cfg.preferencias = cfg.preferencias || [];
+        cfg.preferencias.push({ texto: s.texto, justificativa: just });
+        if (s.mulheres) {   // as duas da escolha + palpite pelo primeiro nome das outras operadoras conhecidas (confira em ⚙)
+            const salvo = cfg.mulheres || []; cfg.mulheres = [];
+            const palpite = nomesConhecidos().filter(n => n.split(/\s+/).length >= 2 && pareceMulher(n));
+            cfg.mulheres = salvo;
+            [...s.mulheres, ...palpite].forEach(n => { if (!PausasCore.estaNaLista(n, cfg.mulheres)) cfg.mulheres.push(n); });
+        }
+    } else {
+        cfg.restricoes = cfg.restricoes || [];
+        cfg.restricoes.push({ nome: s.nome, regra: s.regra, justificativa: just });
+    }
+    manual.aprendido = manual.aprendido || {}; manual.aprendido[id] = s.rot.replace(/^🚫 /, '');
+    salvarManual(true);
+    marcarCfg(); gravarLS(LS.cfg, cfg); desenharCfg(); gerar();
+    setProgress(`📌 Aprendido: ${s.rot}`);
+    if (conectado()) salvarCfgNaPlanilha().catch(() => {});
+}
+function sugerirMulheres() {
+    const atuais = linhasDe('cfg-mulheres');
+    const salvo = cfg.mulheres; cfg.mulheres = [];      // usa só o palpite pelo nome
+    const novos = nomesConhecidos().filter(n => n.split(/\s+/).length >= 2 && pareceMulher(n) && !PausasCore.estaNaLista(n, atuais));
+    cfg.mulheres = salvo;
+    document.getElementById('cfg-mulheres').value = [...atuais, ...novos].join('\n');
+    salvarCfgDaTela(true); renderizarListas();
+    setProgress(`${novos.length} nome(s) sugeridos pelo primeiro nome — confira a lista.`);
+}
+// (antigo) Transforma a justificativa em regra permanente sobre quem o sistema tinha sugerido
 async function virarRegra(id) {
     const sug = (manual.sugerido || {})[id];
     const just = (manual.justificativas || {})[id] || '';
@@ -2134,6 +2284,8 @@ function desenharCfg() {
     document.getElementById('cfg-uly-tarde').value = (cfg.ulyssesAutorizados.tarde || []).join('\n');
     document.getElementById('cfg-uly-manha').value = (cfg.ulyssesAutorizados.manha || []).join('\n');
     document.getElementById('cfg-nunca').value = (cfg.nuncaDisponiveis || []).join('\n');
+    document.getElementById('cfg-mulheres').value = (cfg.mulheres || []).join('\n');
+    document.getElementById('cfg-prefs').value = (cfg.preferencias || []).map(r => `${r.texto}${r.justificativa ? ' | ' + r.justificativa : ''}`).join('\n');
     document.getElementById('cfg-restricoes').value = (cfg.restricoes || []).map(r => `${r.nome} = ${r.regra}${r.justificativa ? ' | ' + r.justificativa : ''}`).join('\n');
     document.getElementById('cfg-equipe').value = (cfg.equipeManual || []).slice().sort((a, b) => a.nome.localeCompare(b.nome))
         .map(o => `${o.nome} = ${o.equipe === 'TQQ' ? '18h' : '36h'}`).join('\n');
@@ -2181,6 +2333,8 @@ function desenharColunas() {
 async function salvarCfgDaTela(auto) {
     cfg.ulyssesAutorizados = { tarde: linhasDe('cfg-uly-tarde'), manha: linhasDe('cfg-uly-manha') };
     cfg.nuncaDisponiveis = linhasDe('cfg-nunca');
+    cfg.mulheres = linhasDe('cfg-mulheres');
+    cfg.preferencias = linhasDe('cfg-prefs').map(l => { const [tx, ...j] = l.split('|'); return { texto: tx.trim(), justificativa: j.join('|').trim() }; }).filter(r => r.texto);
     cfg.restricoes = linhasDe('cfg-restricoes').map(lerLinhaRestricao).filter(Boolean);
     const antes = cfg.equipeManual || [];
     cfg.equipeManual = linhasDe('cfg-equipe').map(l => {
@@ -2210,7 +2364,7 @@ async function salvarCfgDaTela(auto) {
     if (cfg.colunasTravadas) document.querySelectorAll('#cfg-colunas select').forEach(s => { cfg.colunasFixas[s.dataset.col] = +s.value; });
     if (valoresReunioes) colunas = cfg.colunasTravadas ? Object.assign(detectar(), cfg.colunasFixas) : detectar();
     marcarCfg(); gravarLS(LS.cfg, cfg);
-    if (!auto) desenharCfg(); else LISTAS_NOMES.forEach(x => verificarNomes(x.id));
+    if (!auto) desenharCfg();
     mostrarInfoEscala(); mostrarLinhaChefe(); gerar();
     const st = document.getElementById('cfg-status-salvo');
     const aviso = txt => { setProgress(txt); if (st) st.textContent = txt; };
@@ -2234,7 +2388,7 @@ function preencherEquipes() {
     const novos = ps.filter(p => !atuais.some(l => PausasCore.pontuarNome(l.split('=')[0], p.nome) > 0))
         .map(p => `${p.nome} = ${p.equipe === 'TQQ' ? '18h' : '36h'}`);
     document.getElementById('cfg-equipe').value = [...atuais, ...novos].join('\n');
-    setProgress(`${novos.length} nome(s) acrescentados e salvos.`); salvarCfgDaTela(true);
+    setProgress(`${novos.length} nome(s) acrescentados e salvos.`); salvarCfgDaTela(true); renderizarListas();
 }
 
 function addRegra() { cfg.regras.push({ periodo: 'manha', dias: 'terqui', inicio: '07:00', fim: '13:00', pausaMin: 15, pausaInicio: '10:00', equipe: '36h', aConfirmar: true }); desenharCfg(); }
@@ -2272,100 +2426,193 @@ document.querySelectorAll('.pz-ordem-ico').forEach(el => { el.textContent = (cfg
 mostrarColadoReun();
 definirPeriodo(periodo, false);
 // ══════════════════════════════════════════════════════
-//  AUTOCOMPLETAR NOMES nas listas da configuração
+//  OPERADORES CONHECIDOS + LISTAS DA CONFIGURAÇÃO (chips com ✕ e campo com autocompletar)
 // ══════════════════════════════════════════════════════
+const tokensNome = s => PausasCore.norm(s).split(' ').filter(w => w && !/^(de|da|do|dos|das|e)$/.test(w));
+// Junta nomes sem repetir a mesma pessoa (fica com a forma mais completa)
+function juntarNomes(lista) {
+    const out = [];
+    lista.forEach(n => {
+        n = String(n || '').replace(/\s+/g, ' ').trim();
+        if (!/^[A-Za-zÀ-ÿ'. ]{5,60}$/.test(n) || tokensNome(n).length < 2) return;
+        const i = out.findIndex(x => PausasCore.norm(x) === PausasCore.norm(n) || PausasCore.pontuarNome(x, n) > 0);
+        if (i < 0) out.push(n); else if (tokensNome(n).length > tokensNome(out[i]).length) out[i] = n;
+    });
+    return out;
+}
 function nomesConhecidos() {
-    const s = new Set();
-    const add = n => { n = String(n || '').trim(); if (n.length >= 5 && /^[A-Za-zÀ-ÿ'. ]+$/.test(n)) s.add(n); };
-    Object.values(escalas || {}).forEach(e => (e && e.pessoas || []).forEach(p => add(p.nome)));
-    (cfg.equipeManual || []).forEach(x => add(x.nome));
-    try {
-        if (valoresReunioes && colunas) valoresReunioes.slice(1).forEach(r => add(r[colunas.operador]));
-    } catch (e) {}
-    // nomes já nas listas só entram se forem nomes completos (3+ palavras)
-    [...(cfg.ulyssesAutorizados.tarde || []), ...(cfg.ulyssesAutorizados.manha || []), ...(cfg.nuncaDisponiveis || []),
-     ...(cfg.restricoes || []).map(r => r.nome)].forEach(n => { if (String(n).trim().split(/\s+/).length >= 3) add(n); });
-    return [...s].sort((a, b) => a.localeCompare(b, 'pt'));
+    const fontes = [...(cfg.operadores || []), ...(CFG_PADRAO.operadores || [])];
+    Object.values(escalas || {}).forEach(e => (e && e.pessoas || []).concat(e && e.fora || []).forEach(p => fontes.push(p.nome)));
+    (cfg.equipeManual || []).forEach(x => fontes.push(x.nome));
+    try { if (valoresReunioes && colunas) valoresReunioes.slice(1).forEach(r => fontes.push(r[colunas.operador])); } catch (e) {}
+    try { if (valoresDia) valoresDia.slice(1).forEach(r => fontes.push(r[0])); } catch (e) {}
+    return juntarNomes(fontes).sort((a, b) => a.localeCompare(b, 'pt'));
 }
-const LISTAS_NOMES = [
-    { id: 'cfg-uly-tarde', modo: 'nome' }, { id: 'cfg-uly-manha', modo: 'nome' }, { id: 'cfg-nunca', modo: 'nome' },
-    { id: 'cfg-restricoes', modo: 'regra' }, { id: 'cfg-equipe', modo: 'equipe' },
+// Guarda na lista de operadores quem apareceu numa escala/reunião e ainda não estava
+let timerOper = null;
+function aprenderOperadores(lista) {
+    const atuais = cfg.operadores = juntarNomes([...(cfg.operadores || []), ...(CFG_PADRAO.operadores || [])]);
+    const antes = atuais.length;
+    cfg.operadores = juntarNomes([...atuais, ...lista]);
+    if (cfg.operadores.length === antes) return 0;
+    marcarCfg(); gravarLS(LS.cfg, cfg);
+    clearTimeout(timerOper);
+    timerOper = setTimeout(() => { if (conectado()) salvarCfgNaPlanilha().catch(() => {}); renderizarListas(); }, 1500);
+    return cfg.operadores.length - antes;
+}
+// Nome completo da lista de operadores ("Leandro Calixto" → "Leandro Calixto da Silva")
+function nomeCompleto(n) {
+    const todos = nomesConhecidos();
+    const exato = todos.find(x => PausasCore.norm(x) === PausasCore.norm(n));
+    if (exato) return exato;
+    const achados = todos.filter(x => PausasCore.pontuarNome(x, n) > 0);
+    if (achados.length === 1) return achados[0];
+    const p = PausasCore.acharPessoa(n, todos);
+    return p || String(n).trim();
+}
+// Busca por qualquer pedaço: nome, sobrenome, começo das palavras, sem acento ("nilton", "jose ni", "abraao")
+function buscarNomes(q, max = 8) {
+    const qt = tokensNome(q); if (!qt.length) return [];
+    return nomesConhecidos().map(n => {
+        const nt = tokensNome(n);
+        if (!qt.every(t => nt.some(u => u.startsWith(t)) || PausasCore.norm(n).includes(t))) return null;
+        return { n, pts: (nt[0].startsWith(qt[0]) ? 0 : 1) };
+    }).filter(Boolean).sort((a, b) => a.pts - b.pts || a.n.localeCompare(b.n, 'pt')).slice(0, max).map(x => x.n);
+}
+// Campo com lista de sugestões (setas ↑↓, Enter escolhe, Esc fecha)
+function criarAuto(input, aoEscolher) {
+    const caixa = document.createElement('div');
+    caixa.className = 'pz-auto';
+    input.parentNode.style.position = 'relative';
+    input.after(caixa);
+    let itens = [], sel = 0;
+    const fechar = () => { caixa.style.display = 'none'; itens = []; };
+    const mostrar = () => {
+        itens = buscarNomes(input.value);
+        const q = input.value.trim();
+        if (!q) return fechar();
+        sel = Math.min(sel, Math.max(0, itens.length - 1));
+        caixa.innerHTML = itens.length
+            ? itens.map((n, i) => `<div class="pz-auto-item${i === sel ? ' sel' : ''}" data-i="${i}">${esc(n)}</div>`).join('')
+            : (tokensNome(q).length >= 2 ? `<div class="pz-auto-item novo" data-i="-1">➕ adicionar "${esc(q)}" como operador novo</div>` : `<div class="pz-auto-vazio">nenhum operador com "${esc(q)}"</div>`);
+        caixa.style.display = 'block';
+    };
+    const escolher = i => {
+        const q = input.value.trim();
+        const nome = i >= 0 ? itens[i] : (tokensNome(q).length >= 2 ? q.replace(/\s+/g, ' ') : null);
+        if (!nome) return;
+        if (i < 0) aprenderOperadores([nome]);
+        input.value = ''; fechar(); aoEscolher(nome);
+    };
+    input.classList.add('pz-noauto'); input.autocomplete = 'off';
+    input.addEventListener('input', () => { sel = 0; mostrar(); });
+    input.addEventListener('focus', mostrar);
+    input.addEventListener('blur', () => setTimeout(fechar, 150));
+    input.addEventListener('keydown', e => {
+        if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, itens.length - 1); mostrar(); e.preventDefault(); }
+        else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); mostrar(); e.preventDefault(); }
+        else if (e.key === 'Enter') { e.preventDefault(); escolher(itens.length ? sel : -1); }
+        else if (e.key === 'Escape') fechar();
+    });
+    caixa.addEventListener('mousedown', e => { const it = e.target.closest('[data-i]'); if (it) { e.preventDefault(); escolher(+it.dataset.i); } });
+    return input;
+}
+
+// Listas: o textarea (escondido) continua guardando os dados; a tela mostra chips com ✕ e um campo para adicionar
+const LISTAS_CFG = [
+    { id: 'cfg-uly-tarde', modo: 'nome' }, { id: 'cfg-uly-manha', modo: 'nome' }, { id: 'cfg-nunca', modo: 'nome' }, { id: 'cfg-mulheres', modo: 'nome' },
+    { id: 'cfg-restricoes', modo: 'regra', ph: 'regra (ex.: só plenários 1-16, não Salão Nobre, só Ulysses)', ex: ['só plenários 1-16', 'não Salão Nobre', 'só Ulysses'] },
+    { id: 'cfg-prefs', modo: 'pref', ph: 'preferência (ex.: prefere Plenário 05, evita Salão Nobre)', ex: ['prefere plenários 1-10', 'prefere Plenário 05', 'evita Salão Nobre'] },
+    { id: 'cfg-equipe', modo: 'equipe' },
 ];
-function atualizarDatalist() {
-    let dl = document.getElementById('pz-nomes');
-    if (!dl) { dl = document.createElement('datalist'); dl.id = 'pz-nomes'; document.body.appendChild(dl); }
-    dl.innerHTML = nomesConhecidos().map(n => `<option value="${n.replace(/"/g, '&quot;')}">`).join('');
+const linhasTa = id => document.getElementById(id).value.split('\n').map(s => s.trim()).filter(Boolean);
+function gravarTa(id, linhas) { document.getElementById(id).value = linhas.join('\n'); salvarCfgDaTela(true); renderizarListas(); }
+function removerLinha(id, i) { const ls = linhasTa(id); ls.splice(i, 1); gravarTa(id, ls); }
+function trocarEquipe(id, i, eq) { const ls = linhasTa(id); ls[i] = ls[i].split('=')[0].trim() + ' = ' + eq; gravarTa(id, ls); }
+function adicionarNaLista(id, linha) {
+    const item = LISTAS_CFG.find(x => x.id === id), ls = linhasTa(id);
+    const chave = l => PausasCore.norm(item.modo === 'nome' ? l : l);
+    if (item.modo === 'nome' && ls.some(l => PausasCore.pontuarNome(l, linha) > 0 || PausasCore.norm(l) === PausasCore.norm(linha))) { setProgress(`${linha} já está na lista.`); return; }
+    if (item.modo === 'equipe') { const nome = linha.split('=')[0].trim(); const j = ls.findIndex(l => PausasCore.pontuarNome(l.split('=')[0], nome) > 0); if (j >= 0) ls.splice(j, 1); }
+    if (ls.some(l => chave(l) === chave(linha))) return;
+    ls.push(linha); gravarTa(id, ls);
 }
-function nomeDaLinha(linha, modo) { return modo === 'nome' ? linha.trim() : linha.split('=')[0].trim(); }
-function verificarNomes(id) {
-    const item = LISTAS_NOMES.find(x => x.id === id), ta = document.getElementById(id), aviso = document.getElementById(id + '-aviso');
-    if (!item || !ta || !aviso) return;
-    const conhecidos = nomesConhecidos(), pessoas = conhecidos.map(nome => ({ nome }));
-    if (!conhecidos.length) { aviso.innerHTML = ''; return; }
-    const ruins = [];
-    ta.value.split('\n').forEach((l, i) => {
-        const n = nomeDaLinha(l, item.modo); if (!n) return;
-        if (conhecidos.some(c => PausasCore.norm(c) === PausasCore.norm(n))) return;
-        const p = PausasCore.acharPessoa(n, pessoas);
-        ruins.push({ i, n, sug: p && PausasCore.pontuarNome(n, p.nome) >= 1 ? p.nome : null });
+function renderizarListas() {
+    LISTAS_CFG.forEach(item => {
+        const ta = document.getElementById(item.id); if (!ta) return;
+        ta.style.display = 'none';
+        let box = document.getElementById(item.id + '-ui');
+        if (!box) {
+            box = document.createElement('div'); box.id = item.id + '-ui'; box.className = 'pz-lista';
+            ta.after(box);
+            const form = document.createElement('div'); form.className = 'pz-lista-add'; box.after(form);
+            const nome = document.createElement('input'); nome.type = 'text'; nome.className = 'pz-add';
+            nome.placeholder = item.modo === 'pref' ? '＋ operador (opcional) — digite nome ou sobrenome' : '＋ digite nome ou sobrenome do operador';
+            const wrap = document.createElement('span'); wrap.className = 'pz-auto-wrap'; wrap.appendChild(nome); form.appendChild(wrap);
+            if (item.modo === 'nome') {
+                criarAuto(nome, n => adicionarNaLista(item.id, n));
+            } else if (item.modo === 'equipe') {
+                const eq = document.createElement('select'); eq.className = 'pz-noauto'; eq.innerHTML = '<option>36h</option><option>18h</option>';
+                const bt = document.createElement('button'); bt.className = 'cancelButton pz-noauto'; bt.textContent = '+ Adicionar'; bt.type = 'button';
+                let escolhido = '';
+                criarAuto(nome, n => { escolhido = n; nome.value = n; eq.focus(); });
+                bt.onclick = () => { const n = escolhido || (tokensNome(nome.value).length >= 2 ? nomeCompleto(nome.value) : ''); if (!n) return; adicionarNaLista(item.id, `${n} = ${eq.value}`); escolhido = ''; nome.value = ''; };
+                form.append(eq, bt);
+            } else {
+                const rg = document.createElement('input'); rg.type = 'text'; rg.className = 'pz-noauto pz-add'; rg.placeholder = item.ph;
+                rg.setAttribute('list', item.id + '-ex');
+                const dl = document.createElement('datalist'); dl.id = item.id + '-ex'; dl.innerHTML = item.ex.map(x => `<option value="${esc(x)}">`).join('');
+                const js = document.createElement('input'); js.type = 'text'; js.className = 'pz-noauto pz-add'; js.placeholder = 'justificativa (opcional)';
+                const bt = document.createElement('button'); bt.className = 'pz-noauto'; bt.style.margin = '4px 0 0'; bt.textContent = '+ Adicionar regra'; bt.type = 'button';
+                let escolhido = '';
+                criarAuto(nome, n => { escolhido = n; nome.value = n; rg.focus(); });
+                bt.onclick = () => {
+                    const n = escolhido || (nome.value.trim() ? nomeCompleto(nome.value) : '');
+                    const r = rg.value.trim(), j = js.value.trim();
+                    if (!r || (item.modo === 'regra' && !n)) { setProgress(item.modo === 'regra' ? 'Escolha o operador e escreva a regra.' : 'Escreva a preferência.'); return; }
+                    const linha = item.modo === 'regra' ? `${n} = ${r}` : (n ? `${n} ${r}` : r);
+                    adicionarNaLista(item.id, linha + (j ? ' | ' + j : ''));
+                    escolhido = ''; nome.value = ''; rg.value = ''; js.value = '';
+                };
+                form.append(rg, dl, js, bt);
+                if (item.modo === 'pref') {
+                    const mm = document.createElement('button'); mm.type = 'button'; mm.className = 'cancelButton pz-noauto'; mm.style.margin = '4px 0 0 6px';
+                    mm.textContent = '♀ mulher cobre mulher'; mm.onclick = () => adicionarNaLista(item.id, 'mulher cobre mulher');
+                    form.append(mm);
+                }
+            }
+        }
+        // Itens atuais
+        const ls = linhasTa(item.id);
+        if (item.modo === 'nome') {
+            // troca nomes curtos pelo nome completo
+            const cheios = ls.map(nomeCompleto);
+            if (cheios.join('\n') !== ls.join('\n')) { document.getElementById(item.id).value = cheios.join('\n'); }
+            box.innerHTML = cheios.length ? cheios.map((n, i) => `<span class="pz-chip livre pz-item">${esc(n)}<button type="button" class="pz-x" title="Tirar da lista" onclick="removerLinha('${item.id}',${i})">✕</button></span>`).join('')
+                : '<span class="pz-muted">ninguém na lista</span>';
+        } else if (item.modo === 'equipe') {
+            box.innerHTML = ls.length ? ls.map((l, i) => { const [n, e] = l.split('=').map(s => (s || '').trim()); const e18 = /18|tqq/i.test(e || '');
+                return `<span class="pz-chip livre pz-item">${esc(n)} <select class="pz-noauto" style="padding:0 2px;font-size:11px" onchange="trocarEquipe('${item.id}',${i},this.value)"><option ${e18 ? '' : 'selected'}>36h</option><option ${e18 ? 'selected' : ''}>18h</option></select><button type="button" class="pz-x" title="Tirar da lista" onclick="removerLinha('${item.id}',${i})">✕</button></span>`; }).join('')
+                : '<span class="pz-muted">nenhum</span>';
+        } else {
+            box.innerHTML = ls.length ? ls.map((l, i) => { const [r, ...j] = l.split('|'); return `<div class="pz-regra-item"><span><b>${esc(r.trim())}</b>${j.length ? ` <span class="pz-muted">— ${esc(j.join('|').trim())}</span>` : ''}</span><button type="button" class="pz-x" title="Apagar" onclick="removerLinha('${item.id}',${i})">✕</button></div>`; }).join('')
+                : '<span class="pz-muted">nenhuma</span>';
+        }
     });
-    aviso.innerHTML = ruins.map(r => r.sug
-        ? `⚠ "${esc(r.n)}" → <button class="cancelButton" onclick="corrigirNome('${id}',${r.i},'${r.sug.replace(/'/g, "\\'")}')">trocar por ${esc(r.sug)}</button>`
-        : `⚠ "${esc(r.n)}" não aparece em nenhuma escala — confira o nome`).join('<br>');
-}
-function corrigirNome(id, i, nome) {
-    const item = LISTAS_NOMES.find(x => x.id === id), ta = document.getElementById(id), ls = ta.value.split('\n');
-    ls[i] = item.modo === 'nome' ? nome : nome + ' =' + ls[i].split('=').slice(1).join('=');
-    ta.value = ls.join('\n'); verificarNomes(id);
-}
-function adicionarNome(id, nome) {
-    const item = LISTAS_NOMES.find(x => x.id === id), ta = document.getElementById(id);
-    const ja = ta.value.split('\n').some(l => PausasCore.norm(nomeDaLinha(l, item.modo)) === PausasCore.norm(nome));
-    if (ja && item.modo === 'nome') { verificarNomes(id); return; }
-    const linha = item.modo === 'nome' ? nome : `${nome} = `;
-    ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + linha;
-    verificarNomes(id);
-    if (item.modo === 'nome') salvarCfgDaTela(true);   // listas simples: já salva
-    else {   // regra/equipe: seleciona o trecho a completar
-        ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
-        const st = document.getElementById('cfg-status-salvo');
-        if (st) st.textContent = item.modo === 'equipe' ? `Complete: ${nome} = 36h ou 18h` : `Complete a regra de ${nome} (ex.: só plenários 1-16 | motivo)`;
-    }
-}
-function montarAutoCompletar() {
-    atualizarDatalist();
-    LISTAS_NOMES.forEach(({ id, modo }) => {
-        const ta = document.getElementById(id); if (!ta || document.getElementById(id + '-add')) return;
-        const inp = document.createElement('input');
-        inp.id = id + '-add'; inp.className = 'pz-add'; inp.setAttribute('list', 'pz-nomes'); inp.autocomplete = 'off';
-        inp.placeholder = modo === 'nome' ? '＋ adicionar operador (digite e escolha da lista)' : '＋ escolher operador (digite e escolha da lista)';
-        const aviso = document.createElement('div'); aviso.id = id + '-aviso'; aviso.className = 'pz-nomeaviso';
-        ta.after(inp, aviso);
-        const tentar = forcar => {
-            const v = inp.value.trim(); if (!v) return;
-            const certo = nomesConhecidos().find(n => PausasCore.norm(n) === PausasCore.norm(v));
-            if (certo || forcar) { adicionarNome(id, certo || v); inp.value = ''; }
-        };
-        inp.addEventListener('focus', atualizarDatalist);
-        inp.addEventListener('input', () => tentar(false));                 // escolheu da lista
-        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); tentar(true); } });
-        ta.addEventListener('blur', () => verificarNomes(id));
-    });
-    LISTAS_NOMES.forEach(x => verificarNomes(x.id));
 }
 // Salvamento automático: qualquer mudança na configuração é salva ~1 s depois que você para de digitar
 let timerCfg = null;
 ['input', 'change'].forEach(ev => document.querySelector('details.pz-cfg').addEventListener(ev, e => {
     const el = e.target;
-    if (!el || el.type === 'file' || /-add$/.test(el.id || '')) return;
+    if (!el || el.type === 'file' || (el.classList && el.classList.contains('pz-noauto')) || /-add$/.test(el.id || '')) return;
     clearTimeout(timerCfg);
     const st = document.getElementById('cfg-status-salvo'); if (st) st.textContent = '✎ alterado — salvando...';
     timerCfg = setTimeout(() => salvarCfgDaTela(true), ev === 'change' ? 300 : 1200);
 }));
 window.addEventListener('beforeunload', () => { if (timerCfg) { clearTimeout(timerCfg); salvarCfgDaTela(true); } });
 const _desenharCfgOrig = desenharCfg;
-desenharCfg = function () { _desenharCfgOrig.apply(this, arguments); try { montarAutoCompletar(); } catch (e) { console.warn(e); } };
-try { montarAutoCompletar(); } catch (e) { console.warn(e); }
+desenharCfg = function () { _desenharCfgOrig.apply(this, arguments); try { renderizarListas(); } catch (e) { console.warn(e); } };
+try { aprenderOperadores([]); renderizarListas(); } catch (e) { console.warn(e); }
 
 iniciarGoogle();
 if (conectado()) aoConectar();
