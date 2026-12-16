@@ -59,6 +59,8 @@
         .pz-chip.ocupado { background: rgba(127,127,127,.10); }
         .pz-aviso { padding:8px 12px; border-radius:6px; font-size:12.5px; margin-bottom:6px; }
         .pz-aviso.alerta { background: rgba(245,158,11,.12); border:1px solid rgba(245,158,11,.35); color:#fbbf24; }
+        .pz-aviso.ficha  { background: rgba(168,85,247,.14); border:2px solid #a855f7; color:#d8b4fe; font-weight:600; }
+        .pz-tag.ficha { background: rgba(168,85,247,.25); color:#e9d5ff; }
         .pz-aviso.info   { background: rgba(59,130,246,.08); border:1px solid rgba(59,130,246,.25); }
         .pz-semcob { color:#f87171; font-weight:700; }
         .pz-rota { font-size:12.5px; margin:3px 0; }
@@ -206,7 +208,7 @@
                         <button onclick="carregarReunioes()" style="margin:0">🔄 Atualizar reuniões</button>
                         <span id="pz-reun-info" class="pz-muted">—</span>
                     </div>
-                    <div class="pz-muted" style="margin-top:8px">Lê a mesma planilha que o almoxarifado usa. Atualiza sozinho a cada 2 min.</div>
+                    <div class="pz-muted" style="margin-top:8px">Lê a mesma planilha que o almoxarifado usa. Reuniões atualizam sozinhas a cada 20 s.</div>
                     <details id="pz-colar-reun-box" style="margin-top:8px">
                         <summary style="cursor:pointer;font-size:13px;font-weight:600">📋 Colar Painel de Eventos (INTERVALO)</summary>
                         <div class="pz-muted" style="margin:6px 0">Depois de lançar os INTERVALOS, abra o <b>Painel de Eventos</b>, <b>Ctrl+A</b>, <b>Ctrl+C</b> e cole aqui. O sistema guarda os INTERVALO e "tirar intervalo" de hoje e junta com a leitura automática.</div>
@@ -1036,10 +1038,12 @@ const PausasCore = (() => {
                 let n = porPessoa.get(p.nome);
                 if (!n) {
                     n = { id: p.nome + '|' + k, operador: p.nome, equipe: p.equipe, aConfirmar: p.aConfirmar, dur: p.pausaMin, pref, inicioTurno: p.inicio, fimTurno: p.fim,
+                          aguardandoFicha: /aguardando\s*ficha/i.test(r.status || ''), status: r.status || '',
                           local: r.local, evento: r.evento, salas: [k], ...loc };
                     porPessoa.set(p.nome, n);
                     necessidades.push(n);
                 } else if (!n.salas.includes(k)) {   // mesma pessoa em outra sala ao mesmo tempo (ex.: Pl. 15 e 16)
+                    if (!/aguardando\s*ficha/i.test(r.status || '')) n.aguardandoFicha = false;   // ainda tem sala em andamento
                     n.salas.push(k);
                     n.local += ' + ' + r.local;
                     if (r.evento && !String(n.evento).includes(r.evento)) n.evento = [n.evento, r.evento].filter(Boolean).join(' / ');
@@ -1736,13 +1740,15 @@ async function carregarReunioesRelay() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = JSON.parse(await r.text());
     if (!d.values || d.values.length < 2) throw new Error('relay sem dados' + (d.avisos ? ' (' + d.avisos.join('; ') + ')' : ''));
-    valoresReunioes = herdarNomes(d.values);
+    const novos = herdarNomes(d.values);
+    const igual = valoresReunioes && JSON.stringify(novos) === JSON.stringify(valoresReunioes);
+    valoresReunioes = novos;
     colunas = cfg.colunasTravadas ? Object.assign(detectar(), cfg.colunasFixas || {}) : detectar();
     try { aprenderOperadores(valoresReunioes.slice(1).map(r => r[colunas.operador])); } catch (er) {}
     const el = document.getElementById('pz-reun-info');
     el.textContent = `${valoresReunioes.length - 1} linha(s) · ${agora().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · via relay (${d.fonte})`;
     el.style.color = ''; el.title = d.avisos ? d.avisos.join('\n') : '';
-    desenharColunas(); mostrarColunasEmUso(); gerar();
+    if (!igual) { desenharColunas(); mostrarColunasEmUso(); gerarQuandoLivre(); }
     return d.fonte;
 }
 
@@ -1882,6 +1888,16 @@ function estadoPausa(p) {
 }
 const ROTULO_EST = { feita: '✔ feita', agora: '⏳ agora', preparar: '⏰ preparar', futura: '🕐 em breve' };
 
+// Não redesenha a tabela enquanto você está escolhendo um nome ou escrevendo o motivo
+let gerarPendente = false;
+function gerarQuandoLivre() {
+    const a = document.activeElement;
+    if (a && a.closest && a.closest('.pz-plano') && /SELECT|INPUT|TEXTAREA/.test(a.tagName)) {
+        if (!gerarPendente) { gerarPendente = true; a.addEventListener('blur', () => { gerarPendente = false; setTimeout(gerarQuandoLivre, 50); }, { once: true }); }
+        return;
+    }
+    gerar();
+}
 function gerar() {
     const tbody = document.querySelector('#pz-plano tbody');
     if (!escala || !valoresReunioes) {
@@ -1911,8 +1927,13 @@ function gerar() {
     if (problema) res.avisos.push({ tipo: 'alerta', txt: `A planilha tem ${qtdIntervalo} linha(s) com INTERVALO, mas não consegui ligar nenhuma ao operador da sala. Veja o 🧪 Diagnóstico abaixo da tabela.` });
     if (periodo === 'manha' && pessoas.some(p => p.periodo === 'manha' && p.aConfirmar))
         res.avisos.unshift({ tipo: 'alerta', txt: 'As regras da MANHÃ ainda são palpites (horários e pausas "a confirmar"). Ajuste em ⚙ Configurações.' });
+    res.pausas.filter(p => p.aguardandoFicha && !p.dispensada).forEach(p => {
+        const cob = p.cobertura ? (p.planilha ? ` — cobertura já lançada (${curto(p.cobertura)})` : ` — cobertura prevista: ${curto(p.cobertura)}`) : '';
+        res.avisos.unshift({ tipo: 'ficha', txt: `📋 ${p.local}: reunião de ${curto(p.operador)} está AGUARDANDO FICHA (acabou e logo sai do painel)${cob}. Confira se a pausa ainda é necessária.` });
+        notificar(`ficha|${escala.data}|${p.id}`, `Aguardando ficha — ${p.local}`, `Reunião de ${curto(p.operador)} acabou.${cob}`);
+    });
     document.getElementById('pz-avisos').innerHTML = res.avisos
-        .map(a => `<div class="pz-aviso ${a.tipo}">${a.tipo === 'alerta' ? '⚠' : 'ℹ'} ${esc(a.txt)}</div>`).join('');
+        .map(a => `<div class="pz-aviso ${a.tipo}">${a.tipo === 'alerta' ? '⚠ ' : a.tipo === 'ficha' ? '' : 'ℹ '}${esc(a.txt)}</div>`).join('');
 
     const usadas = res.diag.filter(d => d.motivo.startsWith('em uso') || d.motivo.startsWith('INTERVALO') || d.motivo.startsWith('tarefa')).length;
     document.getElementById('pz-reun-info').textContent = document.getElementById('pz-reun-info').textContent.replace(/^.*?·/, `${usadas} em uso de ${reunioes.length} linha(s) ·`);
@@ -1955,7 +1976,7 @@ function gerar() {
             const estiloLinha = '';
             return `<tr data-ini="${p.ini}" data-fim="${p.fim}" data-cob="${p.cobertura || p.dispensada ? 1 : 0}"${p.planilha ? ' data-lancado="1"' : ''}${p.dispensada ? ' data-dispensada="1"' : ''}${p.confirmada ? ' data-confirmada="1"' : ''}${estiloLinha}>
                 <td class="pz-hora">${fmt(p.ini)}–${fmt(p.fim)}<span class="pz-est"></span></td>
-                <td>${esc(p.local)} ${tagBl}<div class="pz-muted">${esc(p.evento).slice(0, 70)}</div></td>
+                <td>${esc(p.local)} ${tagBl}${p.aguardandoFicha ? ' <span class="pz-tag ficha" title="A reunião acabou e logo some do painel">📋 aguardando ficha</span>' : ''}<div class="pz-muted">${esc(p.evento).slice(0, 70)}</div></td>
                 <td>${esc(p.operador)} ${tagEq}</td>
                 <td>${p.cobertura || p.dispensada ? '' : '<span class="pz-semcob">SEM COBERTURA</span><br>'}${sel}${p.manual ? ' <span class="pz-muted">✋</span>' : ''}${p.avisoIntervalo ? `<div style="color:#fbbf24;font-size:11.5px;margin-top:3px">⚠ ${esc(p.avisoIntervalo)}</div>` : ''}${celulaPorque(p)}</td>
                 <td class="pz-noprint" style="white-space:nowrap">${p.planilha || p.dispensada ? '' : p.confirmada
@@ -2732,6 +2753,13 @@ if (conectado()) aoConectar();
 buscarEscalaChefe(false);
 carregarReunioes();
 setInterval(carregarReunioes, 2 * 60 * 1000);
+// Reuniões a cada 20 s (status "Aguardando Ficha", INTERVALO recém-lançado); o resto continua a cada 2 min
+let lendoRapido = false;
+setInterval(async () => {
+    if (lendoRapido || !urlRelay()) return;
+    lendoRapido = true;
+    try { await carregarReunioesRelay(); } catch (e) {} finally { lendoRapido = false; }
+}, 20 * 1000);
 setInterval(atualizarRelogio, 30 * 1000);
 setInterval(() => { if (!escala || escala.data !== hojeTxt()) { const e = escalas[hojeTxt()]; if (e) usarEscala(e, false); } }, 5 * 60 * 1000);   // virada do dia
 </script>
