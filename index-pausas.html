@@ -1208,6 +1208,13 @@ const PausasCore = (() => {
         });
 
         // 3d) restante automático
+        // Carga dos últimos dias: { nome: { pontos, txt } } (vem da página; sem dados = sem rodízio)
+        const cargaE = e.carga || null;
+        const cargaDe = nome => {
+            if (!cargaE || !cargaE.temDados) return null;
+            const k = Object.keys(cargaE.pessoas).find(x => pontuarNome(x, nome) > 0);
+            return k ? cargaE.pessoas[k] : { pontos: 0, txt: 'sem reunião nem cobertura' };
+        };
         const fila = necessidades.filter(n => !feitas.has(n.id));
         fila.forEach((n, iFila) => {
             const depois = fila.slice(iFila + 1);
@@ -1227,6 +1234,9 @@ const PausasCore = (() => {
                 if (c.periodo !== periodo) pts += 3;                           // prefere gente do próprio turno
                 if (c.jaEscalado) pts += 10;                                   // já trabalhou hoje: por último
                 pts += c.n * 0.5;
+                // Rodízio: quem trabalhou mais nos últimos dias (reuniões + coberturas) fica para depois
+                const cg = cargaDe(c.nome);
+                if (cg) pts += Math.min(cg.pontos * 4, 36) - (cg.pontos === 0 ? 4 : 0);
                 const pf = pesoPreferencias(c, n, cfg, depois);
                 pts += pf.pts;
                 if (pts < melhorPts) { melhorPts = pts; melhor = c; melhorIni = ini; melhorPref = pf.motivos; }
@@ -1240,6 +1250,8 @@ const PausasCore = (() => {
                 if (n.ulysses) motivos.push('autorizado no Ulysses');
                 motivos.push(c.livreAte != null ? `livre até ${fmt(c.livreAte - (+cfg.margemMin || 0))} (reunião ${fmt(c.livreAte)}${c.livreLocal ? ' no ' + c.livreLocal : ''})` : (c.n ? `livre (${c.n + 1}ª cobertura dele)` : 'livre e sem cobertura ainda'));
                 if (c.jaEscalado) motivos.push('já escalado hoje — usado por falta de outro');
+                const cgm = cargaDe(c.nome);
+                if (cgm) motivos.push(cgm.pontos === 0 ? 'rodízio: sem reunião nem cobertura nos últimos dias' : cgm.pontos < 2 ? `rodízio: pouco usado nos últimos dias (${cgm.txt})` : `rodízio: ${cgm.txt} — usado por falta de outro`);
                 if (c.periodo !== periodo) motivos.push('de outro turno');
                 const rs = restricoesDe(c.nome, cfg); if (rs.length) motivos.push(`respeita: ${rs.map(r => r.regra).join('; ')}`);
                 usar(melhor, n, melhorIni);
@@ -1297,6 +1309,7 @@ const ABAS = {
     escala:   { nome: 'PAUSAS_ESCALA',   cab: ['data', 'nome', 'periodo', 'inicio', 'equipe', 'ulysses', 'obs', 'fonte', 'salvo em'] },
     estado:   { nome: 'PAUSAS_ESTADO',   cab: ['data', 'periodo', 'estado (JSON)', 'atualizado em', 'por'] },
     proposta: { nome: 'PAUSAS_PROPOSTA', cab: ['data', 'periodo', 'id', 'inicio', 'fim', 'sala', 'operador', 'equipe', 'minutos', 'cobertura', 'situação', 'por quê', 'gerado em'] },
+    carga:    { nome: 'PAUSAS_CARGA',    cab: ['data', 'nome', 'reuniões (sala|hora)', 'coberturas (sala|hora)', 'atualizado em'] },
     registro: { nome: 'PAUSAS_REGISTRO', cab: ['data', 'periodo', 'inicio', 'fim', 'sala', 'operador', 'equipe', 'minutos', 'cobertura', 'origem', 'registrado em', 'por', 'sugestão do sistema', 'por quê / justificativa'] },
 };
 const LS = { cfg: 'pausas_cfg_v1', escalas: 'pausas_escalas_v2', manual: 'pausas_manual_v1', registrado: 'pausas_registrado_v1' };
@@ -1565,6 +1578,7 @@ async function aoConectar() {
         }
         if (escala) guardarEscalaNaPlanilha(escala).catch(() => {});
         lerAba(ABAS.escala).then(rows => aprenderOperadores(rows.map(r => r[1]))).catch(() => {});
+        receberCarga().then(() => { cargaSuja = true; enviarCarga(); gerar(); });
         Object.values(escalas).filter(e => e.data !== hojeTxt() && e.pendenteNuvem).forEach(e => guardarEscalaNaPlanilha(e).then(() => { e.pendenteNuvem = false; gravarLS(LS.escalas, escalas); }).catch(() => {}));
         setProgress('☁ ' + msg);
         gerar();
@@ -1884,6 +1898,7 @@ function gerar() {
         horaPausa: horaTxt ? hm(horaTxt) : null, hoje: escala.data || hojeTxt(), agora: escala.data === hojeTxt() ? agoraMin() : null,
         travas: { ...manual.travas, ...(manual.confirmadas || {}) }, incluir: manual.incluir, excluir: manual.excluir,
         escaladosDia: escaladosDoDia(),
+        carga: cargaRecente(escala.data || hojeTxt()),
         diaSemana: escala.diaSemana,
         dispensadas: manual.dispensadas || {},
     });
@@ -1920,6 +1935,7 @@ function gerar() {
     res.pausas.forEach(p => { if (p.planilha && manual.travas[p.id]) delete manual.travas[p.id]; p.confirmada = !!manual.confirmadas[p.id] && !p.planilha; });
     res.pausas = ordenarPorSala(res.pausas);
     ultimo = { res, pessoas };
+    try { if (escala.data === hojeTxt()) registrarCargaHoje(reunioes, res); } catch (er) { console.warn(er); }
     salvarManual();
 
     // Tabelas: a resolver / confirmadas ou lançadas na planilha / dispensadas
@@ -2118,6 +2134,82 @@ async function receberEstado() {
             setProgress(`☁ Escolhas atualizadas de outro computador (${remoto.por || '—'}, ${r[3]})`);
         }
     } catch (e) { console.warn('Estado não recebido:', e.message); }
+}
+
+// ══════════════════════════════════════════════════════
+//  RODÍZIO: quem trabalhou (reunião ou cobertura) em cada dia
+//  { 'dd/mm/aaaa': { nome: { r: ['sala|hora',...], c: [...] } } } — local + aba PAUSAS_CARGA
+// ══════════════════════════════════════════════════════
+const LS_CARGA = 'pausas_carga_v1';
+let carga = lerLS(LS_CARGA, {});
+const dataNum = d => d.split('/').reverse().join('');
+function juntarCarga(dia, nome, tipo, chaves) {
+    const d = carga[dia] = carga[dia] || {};
+    const k = Object.keys(d).find(x => PausasCore.pontuarNome(x, nome) > 0) || nome;
+    const p = d[k] = d[k] || { r: [], c: [] };
+    let mudou = false;
+    chaves.forEach(ch => { if (ch && !p[tipo].includes(ch)) { p[tipo].push(ch); mudou = true; } });
+    return mudou;
+}
+let timerCarga = null, cargaSuja = false;
+function registrarCargaHoje(reunioes, res) {
+    const dia = hojeTxt(); let mudou = false;
+    const chave = (local, hora) => `${String(local || '').replace(/plen[aá]rio\s*/i, 'Pl. ')}|${hora == null ? '' : fmt(hora)}`;
+    // reuniões e INTERVALO da leitura de agora
+    reunioes.filter(r => r.operador && !r.motivo).forEach(r => {
+        if (r.intervalo) (r.intervaloHoras && r.intervaloHoras.length ? r.intervaloHoras : [r.intervaloHora]).forEach(h => { mudou = juntarCarga(dia, r.operador, 'c', [chave(r.local, h)]) || mudou; });
+        else if (!r.tarefa) mudou = juntarCarga(dia, r.operador, 'r', [chave(r.local, r.hora)]) || mudou;
+    });
+    // lista do dia inteiro (inclui reuniões que já saíram do painel)
+    (escaladosDoDia() || []).forEach(d => { if (d.operador) mudou = juntarCarga(dia, d.operador, 'r', [chave(d.local, d.hora)]) || mudou; });
+    // coberturas que valem: confirmadas ou lançadas na planilha
+    res.pausas.filter(p => p.cobertura && !p.dispensada && (p.confirmada || p.planilha)).forEach(p => { mudou = juntarCarga(dia, p.cobertura, 'c', [chave(p.local, p.ini)]) || mudou; });
+    if (!mudou) return;
+    // guarda só as últimas 3 semanas
+    Object.keys(carga).sort((a, b) => dataNum(a).localeCompare(dataNum(b))).slice(0, -21).forEach(d => delete carga[d]);
+    gravarLS(LS_CARGA, carga);
+    cargaSuja = true;
+    clearTimeout(timerCarga); timerCarga = setTimeout(enviarCarga, 20000);
+}
+async function enviarCarga() {
+    if (!conectado() || !cargaSuja) return;
+    try {
+        await garantirAbas();
+        const remotas = await lerAba(ABAS.carga);
+        remotas.forEach(r => { juntarCarga(r[0], r[1], 'r', (r[2] || '').split(';').filter(Boolean)); juntarCarga(r[0], r[1], 'c', (r[3] || '').split(';').filter(Boolean)); });
+        const linhas = [];
+        Object.keys(carga).sort((a, b) => dataNum(a).localeCompare(dataNum(b))).slice(-21).forEach(d =>
+            Object.entries(carga[d]).forEach(([n, p]) => linhas.push([d, n, p.r.join(';'), p.c.join(';'), carimbo()])));
+        await gravarAba(ABAS.carga, linhas);
+        gravarLS(LS_CARGA, carga); cargaSuja = false;
+    } catch (e) { console.warn('Carga não enviada:', e.message); }
+}
+async function receberCarga() {
+    if (!conectado()) return;
+    try {
+        await garantirAbas();
+        (await lerAba(ABAS.carga)).forEach(r => { juntarCarga(r[0], r[1], 'r', (r[2] || '').split(';').filter(Boolean)); juntarCarga(r[0], r[1], 'c', (r[3] || '').split(';').filter(Boolean)); });
+        // histórico de pausas já registrado (dias antes do rodízio existir): coberturas que de fato aconteceram
+        (await lerAba(ABAS.registro).catch(() => [])).forEach(r => {
+            if (!r[0] || !r[8] || /SEM COBERTURA|DISPENSADA/.test(r[8]) || r[9] === 'automático') return;
+            juntarCarga(r[0], r[8], 'c', [`${String(r[4] || '').replace(/plen[aá]rio\s*/i, 'Pl. ')}|${r[2] || ''}`]);
+        });
+        gravarLS(LS_CARGA, carga);
+    } catch (e) {}
+}
+// Pontos dos últimos dias de trabalho antes de 'dia' (ontem pesa mais): reunião = 1, cobertura = 1,5
+function cargaRecente(dia) {
+    const dias = Object.keys(carga).filter(d => dataNum(d) < dataNum(dia) && Object.keys(carga[d]).length)
+        .sort((a, b) => dataNum(b).localeCompare(dataNum(a))).slice(0, 5);
+    if (!dias.length) return { temDados: false, pessoas: {} };
+    const pesos = [1, 0.6, 0.4, 0.25, 0.15], pessoas = {};
+    dias.forEach((d, i) => Object.entries(carga[d]).forEach(([n, p]) => {
+        const x = pessoas[n] = pessoas[n] || { pontos: 0, partes: [] };
+        x.pontos += pesos[i] * (p.r.length + 1.5 * p.c.length);
+        if (i === 0) x.partes.push(`${d.slice(0, 5)}: ${p.r.length ? p.r.length + ' reunião(ões)' : ''}${p.r.length && p.c.length ? ' + ' : ''}${p.c.length ? p.c.length + ' cobertura(s)' : ''}`);
+    }));
+    Object.values(pessoas).forEach(x => { x.pontos = Math.round(x.pontos * 10) / 10; x.txt = x.partes.join(', ') || 'trabalhou nos dias anteriores'; });
+    return { temDados: true, pessoas };
 }
 // Ordem fixa: plenários numerados (decrescente por padrão), depois Ulysses (sempre junto), depois as outras salas
 function ordenarPorSala(pausas) {
